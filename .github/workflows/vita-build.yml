@@ -1,0 +1,84 @@
+name: Vita engine (no game data)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/vita-build.yml'
+      - 'native/src/**'
+      - 'native/platform/**'
+      - 'native/thanks/**'
+      - 'native/build.rs'
+      - 'native/Cargo.*'
+      - 'tools/**'
+      - 'vita_asset_pipeline/**'
+      - 'tests/test_vita_pipeline.py'
+      - 'tests/test_pak.py'
+      - 'tests/test_title_video.py'
+  pull_request:
+    paths:
+      - '.github/workflows/vita-build.yml'
+      - 'native/src/**'
+      - 'native/platform/**'
+      - 'native/thanks/**'
+      - 'native/build.rs'
+      - 'native/Cargo.*'
+      - 'tools/**'
+      - 'vita_asset_pipeline/**'
+      - 'tests/test_vita_pipeline.py'
+      - 'tests/test_pak.py'
+      - 'tests/test_title_video.py'
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    container:
+      image: vitasdk/vitasdk@sha256:6748dde0c6d455c398f028736afe41085cd3b951672ec73e167acb9b8d5d7813
+    env:
+      VITASDK: /opt/vitasdk
+      BG_VITA_TOOLCHAIN: nightly-2026-05-28
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install build prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git ffmpeg pkg-config python3 python3-venv
+          python3 -m venv "$RUNNER_TEMP/vita-python"
+          "$RUNNER_TEMP/vita-python/bin/pip" install -r vita_asset_pipeline/requirements.txt
+          echo "PYTHON=$RUNNER_TEMP/vita-python/bin/python" >> "$GITHUB_ENV"
+          export PATH="$VITASDK/bin:$PATH"
+          export PKG_CONFIG_LIBDIR="$VITASDK/arm-vita-eabi/lib/pkgconfig"
+          for pair in sdl2:sdl2 SDL2_image:sdl2_image SDL2_ttf:sdl2_ttf SDL2_mixer:sdl2_mixer; do
+            pkg-config --exists "${pair%:*}" || vdpm "${pair#*:}"
+            pkg-config --exists "${pair%:*}"
+          done
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$RUNNER_TEMP/rustup.sh"
+          sh "$RUNNER_TEMP/rustup.sh" -y --profile minimal --default-toolchain "$BG_VITA_TOOLCHAIN"
+          "$HOME/.cargo/bin/rustup" component add --toolchain "$BG_VITA_TOOLCHAIN" rust-src
+          "$HOME/.cargo/bin/cargo" install --locked --version 0.2.2 cargo-vita
+      - name: Validate packaging and delivery rules
+        run: |
+          "$PYTHON" -m unittest discover -s tests -p test_vita_pipeline.py
+          "$PYTHON" -m unittest discover -s tests -p test_pak.py
+          "$PYTHON" -m unittest discover -s tests -p test_title_video.py
+      - name: Build portable VPK without private inputs
+        run: |
+          test ! -e old-game
+          test ! -e native/local-data
+          test ! -e native/player-data
+          sh tools/build-vita.sh --portable-ci
+      - name: Upload engine with project presentation and manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tsukihime-classic-vita-engine
+          path: |
+            dist/vita-ci/blueglass-native.vpk
+            dist/vita-ci/blueglass-native.json
+          if-no-files-found: error

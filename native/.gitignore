@@ -1,0 +1,13 @@
+/target/
+/dist/
+/local-data/
+/validation/*-saves/
+/validation/screenshots/
+/validation/reference-guard.json
+__pycache__/
+*.tmp
+/vendor-cache/
+/player-data/
+/validation/reference-runtime/
+/validation/reference-trace.json
+/validation/windows-*-screenshots/

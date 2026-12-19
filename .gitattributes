@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+
+# Preserve the upstream SDL notice verbatim.
+native/platform/SDL-LICENSE.txt -whitespace
