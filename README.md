@@ -8,11 +8,27 @@
 
 ## PS Vita 实机截图
 
-以下为维护者提供的实机画面，分别展示开场与标题菜单。
+以下为维护者提供的 PS Vita 实机截图，展示开场、剧情阅读、各功能界面，以及系统主屏幕上的气泡和 LiveArea。
 
 | 开场 | 标题菜单 |
 | --- | --- |
-| ![PS Vita 实机：开场](docs/images/vita-startup.png) | ![PS Vita 实机：标题菜单](docs/images/vita-title.png) |
+| ![开场](docs/images/vita-startup.png) | ![标题菜单](docs/images/vita-title-menu.jpg) |
+
+| 剧情阅读 | 物语选单 |
+| --- | --- |
+| ![剧情阅读](docs/images/vita-reading.jpg) | ![物语选单](docs/images/vita-story-menu.jpg) |
+
+| 物语图谱 | 选项设置 |
+| --- | --- |
+| ![物语图谱](docs/images/vita-story-chart.jpg) | ![选项设置](docs/images/vita-settings.jpg) |
+
+| 绘画鉴赏 | 音乐鉴赏 |
+| --- | --- |
+| ![绘画鉴赏](docs/images/vita-cg-gallery.jpg) | ![音乐鉴赏](docs/images/vita-music-room.jpg) |
+
+| PS Vita 气泡 | LiveArea |
+| --- | --- |
+| ![PS Vita 气泡](docs/images/vita-home.jpg) | ![LiveArea](docs/images/vita-livearea.jpg) |
 
 ## 安装
 

@@ -8,11 +8,27 @@ The port keeps the moonlit title screen and full-page NVL reading of the 2000 ed
 
 ## PS Vita hardware screenshots
 
-These maintainer-supplied captures show the startup screen and the title menu on PS Vita hardware.
+These maintainer-supplied PS Vita hardware captures show startup, story reading, the in-game menus, the home-screen bubble, and LiveArea.
 
 | Startup screen | Title menu |
 | --- | --- |
-| ![Startup screen on PS Vita hardware](docs/images/vita-startup.png) | ![Title menu on PS Vita hardware](docs/images/vita-title.png) |
+| ![Startup screen](docs/images/vita-startup.png) | ![Title menu](docs/images/vita-title-menu.jpg) |
+
+| Story reading | Story menu |
+| --- | --- |
+| ![Story reading](docs/images/vita-reading.jpg) | ![Story menu](docs/images/vita-story-menu.jpg) |
+
+| Story chart | Settings |
+| --- | --- |
+| ![Story chart](docs/images/vita-story-chart.jpg) | ![Settings](docs/images/vita-settings.jpg) |
+
+| CG gallery | Music room |
+| --- | --- |
+| ![CG gallery](docs/images/vita-cg-gallery.jpg) | ![Music room](docs/images/vita-music-room.jpg) |
+
+| PS Vita bubble | LiveArea |
+| --- | --- |
+| ![PS Vita bubble](docs/images/vita-home.jpg) | ![LiveArea](docs/images/vita-livearea.jpg) |
 
 ## Installation
 

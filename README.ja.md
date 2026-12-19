@@ -8,11 +8,27 @@
 
 ## PS Vita 実機スクリーンショット
 
-メンテナー提供の実機画像です。起動画面とタイトルメニューを掲載しています。
+メンテナー提供の PS Vita 実機画像です。起動画面、シナリオ本文や各メニュー、ホーム画面のバブルと LiveArea を掲載しています。
 
 | 起動画面 | タイトルメニュー |
 | --- | --- |
-| ![PS Vita 実機の起動画面](docs/images/vita-startup.png) | ![PS Vita 実機のタイトルメニュー](docs/images/vita-title.png) |
+| ![起動画面](docs/images/vita-startup.png) | ![タイトルメニュー](docs/images/vita-title-menu.jpg) |
+
+| シナリオ本文 | シナリオメニュー |
+| --- | --- |
+| ![シナリオ本文](docs/images/vita-reading.jpg) | ![シナリオメニュー](docs/images/vita-story-menu.jpg) |
+
+| シナリオチャート | 設定 |
+| --- | --- |
+| ![シナリオチャート](docs/images/vita-story-chart.jpg) | ![設定](docs/images/vita-settings.jpg) |
+
+| CG鑑賞 | 音楽鑑賞 |
+| --- | --- |
+| ![CG鑑賞](docs/images/vita-cg-gallery.jpg) | ![音楽鑑賞](docs/images/vita-music-room.jpg) |
+
+| PS Vita のバブル | LiveArea |
+| --- | --- |
+| ![PS Vita のバブル](docs/images/vita-home.jpg) | ![LiveArea](docs/images/vita-livearea.jpg) |
 
 ## インストール
 
