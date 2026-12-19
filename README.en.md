@@ -10,25 +10,68 @@ The port keeps the moonlit title screen and full-page NVL reading of the 2000 ed
 
 These maintainer-supplied PS Vita hardware captures show startup, story reading, the in-game menus, the home-screen bubble, and LiveArea.
 
-| Startup screen | Title menu |
-| --- | --- |
-| ![Startup screen](docs/images/vita-startup.png) | ![Title menu](docs/images/vita-title-menu.jpg) |
-
-| Story reading | Story menu |
-| --- | --- |
-| ![Story reading](docs/images/vita-reading.jpg) | ![Story menu](docs/images/vita-story-menu.jpg) |
-
-| Story chart | Settings |
-| --- | --- |
-| ![Story chart](docs/images/vita-story-chart.jpg) | ![Settings](docs/images/vita-settings.jpg) |
-
-| CG gallery | Music room |
-| --- | --- |
-| ![CG gallery](docs/images/vita-cg-gallery.jpg) | ![Music room](docs/images/vita-music-room.jpg) |
-
-| PS Vita bubble | LiveArea |
-| --- | --- |
-| ![PS Vita bubble](docs/images/vita-home.jpg) | ![LiveArea](docs/images/vita-livearea.jpg) |
+<table width="100%">
+  <tr>
+    <th width="50%" align="center">Startup screen</th>
+    <th width="50%" align="center">Title menu</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-startup.png"><img src="docs/images/previews/vita-startup.jpg" alt="Startup screen" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-title-menu.jpg"><img src="docs/images/previews/vita-title-menu.jpg" alt="Title menu" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">Story reading</th>
+    <th width="50%" align="center">Story menu</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-reading.jpg"><img src="docs/images/previews/vita-reading.jpg" alt="Story reading" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-story-menu.jpg"><img src="docs/images/previews/vita-story-menu.jpg" alt="Story menu" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">Story chart</th>
+    <th width="50%" align="center">Settings</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-story-chart.jpg"><img src="docs/images/previews/vita-story-chart.jpg" alt="Story chart" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-settings.jpg"><img src="docs/images/previews/vita-settings.jpg" alt="Settings" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">CG gallery</th>
+    <th width="50%" align="center">Music room</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-cg-gallery.jpg"><img src="docs/images/previews/vita-cg-gallery.jpg" alt="CG gallery" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-music-room.jpg"><img src="docs/images/previews/vita-music-room.jpg" alt="Music room" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">PS Vita bubble</th>
+    <th width="50%" align="center">LiveArea</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-home.jpg"><img src="docs/images/previews/vita-home.jpg" alt="PS Vita bubble" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-livearea.jpg"><img src="docs/images/previews/vita-livearea.jpg" alt="LiveArea" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+</table>
 
 ## Installation
 

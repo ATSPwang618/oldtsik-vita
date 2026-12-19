@@ -10,25 +10,68 @@
 
 メンテナー提供の PS Vita 実機画像です。起動画面、シナリオ本文や各メニュー、ホーム画面のバブルと LiveArea を掲載しています。
 
-| 起動画面 | タイトルメニュー |
-| --- | --- |
-| ![起動画面](docs/images/vita-startup.png) | ![タイトルメニュー](docs/images/vita-title-menu.jpg) |
-
-| シナリオ本文 | シナリオメニュー |
-| --- | --- |
-| ![シナリオ本文](docs/images/vita-reading.jpg) | ![シナリオメニュー](docs/images/vita-story-menu.jpg) |
-
-| シナリオチャート | 設定 |
-| --- | --- |
-| ![シナリオチャート](docs/images/vita-story-chart.jpg) | ![設定](docs/images/vita-settings.jpg) |
-
-| CG鑑賞 | 音楽鑑賞 |
-| --- | --- |
-| ![CG鑑賞](docs/images/vita-cg-gallery.jpg) | ![音楽鑑賞](docs/images/vita-music-room.jpg) |
-
-| PS Vita のバブル | LiveArea |
-| --- | --- |
-| ![PS Vita のバブル](docs/images/vita-home.jpg) | ![LiveArea](docs/images/vita-livearea.jpg) |
+<table width="100%">
+  <tr>
+    <th width="50%" align="center">起動画面</th>
+    <th width="50%" align="center">タイトルメニュー</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-startup.png"><img src="docs/images/previews/vita-startup.jpg" alt="起動画面" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-title-menu.jpg"><img src="docs/images/previews/vita-title-menu.jpg" alt="タイトルメニュー" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">シナリオ本文</th>
+    <th width="50%" align="center">シナリオメニュー</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-reading.jpg"><img src="docs/images/previews/vita-reading.jpg" alt="シナリオ本文" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-story-menu.jpg"><img src="docs/images/previews/vita-story-menu.jpg" alt="シナリオメニュー" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">シナリオチャート</th>
+    <th width="50%" align="center">設定</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-story-chart.jpg"><img src="docs/images/previews/vita-story-chart.jpg" alt="シナリオチャート" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-settings.jpg"><img src="docs/images/previews/vita-settings.jpg" alt="設定" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">CG鑑賞</th>
+    <th width="50%" align="center">音楽鑑賞</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-cg-gallery.jpg"><img src="docs/images/previews/vita-cg-gallery.jpg" alt="CG鑑賞" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-music-room.jpg"><img src="docs/images/previews/vita-music-room.jpg" alt="音楽鑑賞" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">PS Vita のバブル</th>
+    <th width="50%" align="center">LiveArea</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-home.jpg"><img src="docs/images/previews/vita-home.jpg" alt="PS Vita のバブル" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-livearea.jpg"><img src="docs/images/previews/vita-livearea.jpg" alt="LiveArea" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+</table>
 
 ## インストール
 

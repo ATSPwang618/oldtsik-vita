@@ -10,25 +10,68 @@
 
 以下为维护者提供的 PS Vita 实机截图，展示开场、剧情阅读、各功能界面，以及系统主屏幕上的气泡和 LiveArea。
 
-| 开场 | 标题菜单 |
-| --- | --- |
-| ![开场](docs/images/vita-startup.png) | ![标题菜单](docs/images/vita-title-menu.jpg) |
-
-| 剧情阅读 | 物语选单 |
-| --- | --- |
-| ![剧情阅读](docs/images/vita-reading.jpg) | ![物语选单](docs/images/vita-story-menu.jpg) |
-
-| 物语图谱 | 选项设置 |
-| --- | --- |
-| ![物语图谱](docs/images/vita-story-chart.jpg) | ![选项设置](docs/images/vita-settings.jpg) |
-
-| 绘画鉴赏 | 音乐鉴赏 |
-| --- | --- |
-| ![绘画鉴赏](docs/images/vita-cg-gallery.jpg) | ![音乐鉴赏](docs/images/vita-music-room.jpg) |
-
-| PS Vita 气泡 | LiveArea |
-| --- | --- |
-| ![PS Vita 气泡](docs/images/vita-home.jpg) | ![LiveArea](docs/images/vita-livearea.jpg) |
+<table width="100%">
+  <tr>
+    <th width="50%" align="center">开场</th>
+    <th width="50%" align="center">标题菜单</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-startup.png"><img src="docs/images/previews/vita-startup.jpg" alt="开场" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-title-menu.jpg"><img src="docs/images/previews/vita-title-menu.jpg" alt="标题菜单" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">剧情阅读</th>
+    <th width="50%" align="center">物语选单</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-reading.jpg"><img src="docs/images/previews/vita-reading.jpg" alt="剧情阅读" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-story-menu.jpg"><img src="docs/images/previews/vita-story-menu.jpg" alt="物语选单" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">物语图谱</th>
+    <th width="50%" align="center">选项设置</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-story-chart.jpg"><img src="docs/images/previews/vita-story-chart.jpg" alt="物语图谱" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-settings.jpg"><img src="docs/images/previews/vita-settings.jpg" alt="选项设置" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">绘画鉴赏</th>
+    <th width="50%" align="center">音乐鉴赏</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-cg-gallery.jpg"><img src="docs/images/previews/vita-cg-gallery.jpg" alt="绘画鉴赏" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-music-room.jpg"><img src="docs/images/previews/vita-music-room.jpg" alt="音乐鉴赏" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+  <tr>
+    <th width="50%" align="center">PS Vita 气泡</th>
+    <th width="50%" align="center">LiveArea</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-home.jpg"><img src="docs/images/previews/vita-home.jpg" alt="PS Vita 气泡" width="480" height="272" loading="lazy"></a>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/images/vita-livearea.jpg"><img src="docs/images/previews/vita-livearea.jpg" alt="LiveArea" width="480" height="272" loading="lazy"></a>
+    </td>
+  </tr>
+</table>
 
 ## 安装
 
