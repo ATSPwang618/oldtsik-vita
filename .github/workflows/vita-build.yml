@@ -15,6 +15,7 @@ on:
       - 'tests/test_vita_pipeline.py'
       - 'tests/test_pak.py'
       - 'tests/test_title_video.py'
+      - 'tests/test_vita_ci.py'
   pull_request:
     paths:
       - '.github/workflows/vita-build.yml'
@@ -28,6 +29,7 @@ on:
       - 'tests/test_vita_pipeline.py'
       - 'tests/test_pak.py'
       - 'tests/test_title_video.py'
+      - 'tests/test_vita_ci.py'
 
 permissions:
   contents: read
@@ -38,7 +40,7 @@ jobs:
     container:
       image: vitasdk/vitasdk@sha256:6748dde0c6d455c398f028736afe41085cd3b951672ec73e167acb9b8d5d7813
     env:
-      VITASDK: /opt/vitasdk
+      VITASDK: /usr/local/vitasdk
       BG_VITA_TOOLCHAIN: nightly-2026-05-28
     steps:
       - name: Checkout source
@@ -55,10 +57,7 @@ jobs:
           echo "PYTHON=$RUNNER_TEMP/vita-python/bin/python" >> "$GITHUB_ENV"
           export PATH="$VITASDK/bin:$PATH"
           export PKG_CONFIG_LIBDIR="$VITASDK/arm-vita-eabi/lib/pkgconfig"
-          for pair in sdl2:sdl2 SDL2_image:sdl2_image SDL2_ttf:sdl2_ttf SDL2_mixer:sdl2_mixer; do
-            pkg-config --exists "${pair%:*}" || vdpm "${pair#*:}"
-            pkg-config --exists "${pair%:*}"
-          done
+          sh tools/check-vita-sdk.sh
           curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$RUNNER_TEMP/rustup.sh"
           sh "$RUNNER_TEMP/rustup.sh" -y --profile minimal --default-toolchain "$BG_VITA_TOOLCHAIN"
           "$HOME/.cargo/bin/rustup" component add --toolchain "$BG_VITA_TOOLCHAIN" rust-src
@@ -68,6 +67,7 @@ jobs:
           "$PYTHON" -m unittest discover -s tests -p test_vita_pipeline.py
           "$PYTHON" -m unittest discover -s tests -p test_pak.py
           "$PYTHON" -m unittest discover -s tests -p test_title_video.py
+          "$PYTHON" -m unittest discover -s tests -p test_vita_ci.py
       - name: Build portable VPK without private inputs
         run: |
           test ! -e old-game
