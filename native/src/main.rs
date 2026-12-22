@@ -1,4 +1,7 @@
-#[cfg(any(test, all(feature = "media", target_os = "vita")))]
+#[cfg(any(
+    test,
+    all(any(feature = "media", feature = "native-video"), target_os = "vita")
+))]
 fn vita_paths(
     data: &std::path::Path,
     is_file: impl Fn(&std::path::Path) -> bool,
@@ -19,13 +22,14 @@ fn vita_paths(
     (root, saves)
 }
 
-#[cfg(feature = "media")]
+#[cfg(any(feature = "media", all(target_os = "vita", feature = "native-video")))]
 fn run() -> Result<(), String> {
     use blueglass_native::{
         app::App,
         ui::{Input, Page},
     };
     use std::path::PathBuf;
+    let mut profiler = blueglass_native::frame_profile::runtime::Profiler::new();
     let args: Vec<String> = std::env::args().collect();
     #[cfg(not(target_os = "vita"))]
     let saves = args
@@ -51,9 +55,23 @@ fn run() -> Result<(), String> {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("local-data"));
         match startup::open_with_title_music(root.clone(), saves.clone(), !show_intro) {
-            Ok(app) => break app,
+            Ok(app) => {
+                blueglass_native::diagnostic_log::write(
+                    blueglass_native::diagnostic_log::Level::Info,
+                    format_args!(
+                        "DATA ready root={} saves={}",
+                        root.display(),
+                        saves.display()
+                    ),
+                );
+                break app;
+            }
             Err(report) if smoke => return Err(report.details.join("; ")),
             Err(report) => {
+                blueglass_native::diagnostic_log::write(
+                    blueglass_native::diagnostic_log::Level::Error,
+                    format_args!("DATA setup failed: {}", report.details.join("; ")),
+                );
                 eprintln!("Data setup: {}", report.details.join("; "));
                 let screen = DiagnosticMedia::new()?;
                 if screen.wait(&report, &root) == Action::Exit {
@@ -67,7 +85,13 @@ fn run() -> Result<(), String> {
         match intro::play(&app.media, intro::VITA_LOGOS) {
             Ok(false) => return Ok(()),
             Ok(true) => (),
-            Err(error) => eprintln!("Startup logos: {error}"),
+            Err(error) => {
+                blueglass_native::diagnostic_log::write(
+                    blueglass_native::diagnostic_log::Level::Warn,
+                    format_args!("LOGOS {error}"),
+                );
+                eprintln!("Startup logos: {error}");
+            }
         }
         app.start_title_music();
     }
@@ -107,7 +131,7 @@ fn run() -> Result<(), String> {
         app.input(Input::Start)?;
         shot(&app, "03-pause.png")?;
         app.input(Input::Up)?;
-        assert_eq!(app.ui.focus, 7, "the story menu fits on one screen");
+        assert_eq!(app.ui.focus_zone, blueglass_native::ui::FocusZone::Back);
         app.input(Input::Down)?;
         app.ui.open(Page::Settings);
         shot(&app, "04-settings.png")?;
@@ -308,7 +332,9 @@ fn run() -> Result<(), String> {
         shot(&app, "31-chart-eclipse-page2.png")?;
         app.input(Input::R)?;
         app.input(Input::R)?;
-        app.input(Input::Up)?;
+        for _ in 0..9 {
+            app.input(Input::Down)?;
+        }
         assert_eq!(app.ui.focus, 9);
         shot(&app, "32-chart-eclipse-links-scroll.png")?;
         app.preferences.english = true;
@@ -502,21 +528,65 @@ fn run() -> Result<(), String> {
         println!("Host smoke captured; cache bytes {:?}", app.media.stats());
         return Ok(());
     }
+    blueglass_native::diagnostic_log::write(
+        blueglass_native::diagnostic_log::Level::Info,
+        format_args!("UI ready"),
+    );
+    let mut logged_page = app.ui.page;
     while !app.quit {
+        let screen_before = blueglass_native::frame_profile::Screen::from(&app.ui);
+        let suspended_before = app.suspended();
+        let start = profiler.begin();
         if let Err(e) = app.poll().and_then(|_| app.update()) {
             app.status = e;
             app.auto = false;
             app.skip = false;
             eprintln!("{}", app.status);
-            return Err(app.status.clone());
+            return Err(format!(
+                "update page={:?} next_pc={}: {}",
+                app.ui.page, app.vm.state.pc, app.status
+            ));
         }
-        app.render()?;
+        let updated = profiler.mark();
+        app.render().map_err(|e| {
+            format!(
+                "render page={:?} next_pc={} font={} size={} tracking={} motion={}: {e}",
+                app.ui.page,
+                app.vm.state.pc,
+                app.preferences.font,
+                app.preferences.font_size,
+                app.preferences.tracking,
+                app.preferences.motion
+            )
+        })?;
+        let rendered = profiler.mark();
         app.media.present();
-        app.media.delay(10);
+        let presented = profiler.mark();
+        app.media.pace_frame();
+        app.media.check_error().map_err(|e| {
+            format!(
+                "present page={:?} next_pc={}: {e}",
+                app.ui.page, app.vm.state.pc
+            )
+        })?;
+        let paced = profiler.mark();
+        profiler.finish(
+            screen_before,
+            blueglass_native::frame_profile::Screen::from(&app.ui),
+            !suspended_before && !app.suspended(),
+            [start, updated, rendered, presented, paced],
+        );
+        if app.ui.page != logged_page {
+            blueglass_native::diagnostic_log::write(
+                blueglass_native::diagnostic_log::Level::Info,
+                format_args!("UI page {:?} -> {:?}", logged_page, app.ui.page),
+            );
+            logged_page = app.ui.page;
+        }
     }
     app.shutdown()
 }
-#[cfg(not(feature = "media"))]
+#[cfg(all(not(feature = "media"), not(feature = "native-frontend")))]
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     if let Some(path) = args.get(1) {
@@ -537,9 +607,37 @@ fn run() -> Result<(), String> {
     }
     Ok(())
 }
+#[cfg(all(
+    feature = "native-frontend",
+    not(all(target_os = "vita", feature = "native-video"))
+))]
+fn run() -> Result<(), String> {
+    Err("The native game entry requires the Vita target with native-video; host native-frontend/native-audio are library-test backends. Use media for the Windows/host game.".into())
+}
 fn main() {
-    if let Err(e) = run() {
+    use blueglass_native::diagnostic_log::{self as log, Level};
+    log::start();
+    #[cfg(feature = "media")]
+    blueglass_native::platform::Media::apply_default_clocks();
+    let result = run();
+    if let Err(e) = &result {
+        log::write(Level::Error, format_args!("FATAL {e}"));
         eprintln!("BlueGlass error: {e}");
+    }
+    let logger_joined = log::stop();
+    #[cfg(target_os = "vita")]
+    if !logger_joined {
+        // A blocked log transport must not leave libc exit racing live pthread
+        // TLS destructors. Kernel process termination closes the whole process
+        // without walking libc atexit state. Do not cancel/free another thread.
+        extern "C" {
+            fn sceKernelExitProcess(status: i32) -> !;
+        }
+        unsafe { sceKernelExitProcess(if result.is_err() { 1 } else { 0 }) }
+    }
+    #[cfg(not(target_os = "vita"))]
+    let _ = logger_joined;
+    if result.is_err() {
         std::process::exit(1);
     }
 }

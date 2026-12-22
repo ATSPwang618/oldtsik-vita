@@ -2,23 +2,47 @@ use crate::{
     app::{App, ConfirmAction},
     ui::{
         settings_row_rect, settings_slider_rect, settings_tab_rect, FocusZone, Input,
-        SETTINGS_ABOUT_TAB, SETTINGS_TAB_COUNT,
+        SETTINGS_TAB_COUNT,
     },
 };
+impl crate::app::Preferences {
+    // A translated caption (including the OFF state of a three-way selector)
+    // does not determine which widget is drawn.
+    pub(super) fn toggle_value(&self, tab: usize, row: usize) -> Option<bool> {
+        Some(match (tab, row) {
+            (0, 2) => self.ambient,
+            (0, 3) => self.motion,
+            (1, 2) => self.skip_unseen,
+            (1, 3) => self.skip_choices,
+            (1, 4) => self.ctc,
+            (2, 3) => self.muted.iter().all(|m| *m),
+            (2, 4) => self.muted[1],
+            (2, 5) => self.muted[2],
+            (4, 4) => self.reading_contrast,
+            _ => return None,
+        })
+    }
+}
+
 impl App {
     pub(super) fn step_settings_tab(&mut self, d: i32) {
         self.ui.tab = (self.ui.tab as i32 + d).rem_euclid(SETTINGS_TAB_COUNT as i32) as usize;
         self.ui.focus = 0;
     }
+    pub(super) fn language_locked(&self, row: usize) -> bool {
+        self.ui.tab == 3 && row == 1 && self.ui.reading_context()
+    }
+    pub(super) fn language_hint(&self) -> &str {
+        self.tr(
+            "請返回標題後切換語言",
+            "Change story language from the title menu",
+        )
+    }
     pub(super) fn settings_vertical(&mut self, input: Input) {
-        match (self.ui.focus_zone, input) {
-            (FocusZone::Tabs, Input::Down) if self.ui.tab != SETTINGS_ABOUT_TAB => {
-                self.ui.focus_zone = FocusZone::Content;
-                self.ui.focus = 0;
-            }
-            (FocusZone::Tabs, _) => {}
-            (_, Input::Up) if self.ui.focus == 0 => self.ui.focus_zone = FocusZone::Tabs,
-            _ => self.ui.input(input, self.setting_labels().len()),
+        let count = self.setting_labels().len();
+        self.ui.input(input, count);
+        if self.language_locked(self.ui.focus) {
+            self.ui.input(input, count);
         }
     }
     pub(super) fn settings_touch(&mut self, x: i32, y: i32) -> Result<(), String> {
@@ -33,6 +57,10 @@ impl App {
         if let Some(i) =
             (0..self.setting_labels().len()).find(|&i| settings_row_rect(i).contains(x, y))
         {
+            if self.language_locked(i) {
+                self.status = self.language_hint().into();
+                return Ok(());
+            }
             self.ui.focus = i;
             self.ui.focus_zone = FocusZone::Content;
             if self.ui.tab == 2 && i < 3 {
@@ -57,14 +85,24 @@ impl App {
     }
     pub(super) fn setting_labels(&self) -> Vec<String> {
         let p = &self.preferences;
-        let pair = |a: &str, b: &str| if p.english { b } else { a }.to_owned();
-        let yes = |v| if v { "ON" } else { "OFF" };
+        let pair = |a: &str, b: &str| self.tr(a, b).to_owned();
+        let yes = |v| {
+            if v {
+                self.tr("開啟", "ON")
+            } else {
+                self.tr("停用", "OFF")
+            }
+        };
         match self.ui.tab {
             0 => vec![
                 format!(
                     "{}   {}",
                     pair("畫面比例", "Aspect"),
-                    ["4:3 complete", "4:3 black", "16:9 crop"][p.aspect]
+                    [
+                        self.tr("4:3 完整畫面", "4:3 complete"),
+                        self.tr("4:3 黑邊", "4:3 black"),
+                        self.tr("16:9 裁切", "16:9 crop")
+                    ][p.aspect]
                 ),
                 format!("{}   {}%", pair("文本底色", "Text veil"), p.opacity),
                 format!("{}   {}", pair("環境調色", "Ambient tint"), yes(p.ambient)),
@@ -116,20 +154,34 @@ impl App {
                     "{}   {}",
                     pair("確認鍵", "Confirm button"),
                     if p.circle_confirm {
-                        "Circle / X key"
+                        self.tr("圓圈 / X 鍵", "Circle / X key")
                     } else {
-                        "Cross / Z key"
+                        self.tr("叉號 / Z 鍵", "Cross / Z key")
                     }
                 ),
                 format!(
                     "{}   {}",
-                    pair("界面語言", "UI language"),
-                    if p.english { "English" } else { "中文" }
+                    if self.locale_options() {
+                        pair("界面與劇情語言", "Interface and story language")
+                    } else {
+                        pair("界面語言", "UI language")
+                    },
+                    if self.locale_options() {
+                        self.story_language().label()
+                    } else if p.english {
+                        "English"
+                    } else {
+                        "中文"
+                    }
                 ),
                 format!(
                     "{}   {}",
                     pair("側邊點擊回溯", "Touch rollback side"),
-                    ["OFF", "LEFT", "RIGHT"][p.touch_rollback]
+                    [
+                        self.tr("停用", "OFF"),
+                        self.tr("左側", "LEFT"),
+                        self.tr("右側", "RIGHT")
+                    ][p.touch_rollback]
                 ),
                 pair("恢復設定（需確認）", "Restore defaults (confirm)"),
             ],
@@ -174,8 +226,18 @@ impl App {
             _ => Vec::new(),
         }
     }
+    pub(super) fn notify_font_change(&self, next: usize) -> Result<(), String> {
+        if self.preferences.font != next {
+            self.present_busy(crate::localized_ui::font_notice(self.ui_language()))?;
+        }
+        Ok(())
+    }
     pub(crate) fn setting_adjust(&mut self, delta: i32) -> Result<(), String> {
         let i = self.ui.focus;
+        if self.language_locked(i) {
+            self.status = self.language_hint().into();
+            return Ok(());
+        }
         match self.ui.tab {
             0 => match i {
                 0 => {
@@ -235,7 +297,11 @@ impl App {
             }
             3 => match i {
                 0 => self.preferences.circle_confirm = !self.preferences.circle_confirm,
-                1 => self.preferences.english = !self.preferences.english,
+                1 if self.locale_options() => return self.change_story_language(delta),
+                1 => {
+                    self.preferences.story_language = None;
+                    self.preferences.english = !self.preferences.english;
+                }
                 2 => {
                     self.preferences.touch_rollback =
                         (self.preferences.touch_rollback as i32 + delta).rem_euclid(3) as usize
@@ -252,14 +318,16 @@ impl App {
                         (self.preferences.font_size + delta * 2).clamp(18, 34)
                 }
                 1 => {
-                    self.preferences.font =
-                        (self.preferences.font as i32 + delta).rem_euclid(5) as usize
+                    let next = (self.preferences.font as i32 + delta).rem_euclid(5) as usize;
+                    self.notify_font_change(next)?;
+                    self.preferences.font = next;
                 }
                 2 => self.preferences.tracking = (self.preferences.tracking + delta).clamp(0, 5),
                 3 => self.preferences.line_gap = (self.preferences.line_gap + delta).clamp(4, 24),
                 4 => self.preferences.reading_contrast = !self.preferences.reading_contrast,
                 5 => {
                     if self.media.has_font(4) {
+                        self.notify_font_change(3)?;
                         self.preferences.font = 3;
                         self.status = self
                             .tr(
@@ -277,5 +345,30 @@ impl App {
         }
         self.apply_preferences();
         self.persist()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{app::Preferences, localized_story::Language};
+
+    #[test]
+    fn settings_switches_do_not_depend_on_translated_value_labels() {
+        for language in [Language::Chinese, Language::Japanese, Language::English] {
+            let prefs = Preferences {
+                story_language: Some(language),
+                english: language == Language::English,
+                motion: false,
+                skip_unseen: true,
+                muted: [true, false, true],
+                ..Preferences::default()
+            };
+            assert_eq!(prefs.toggle_value(0, 3), Some(false));
+            assert_eq!(prefs.toggle_value(1, 2), Some(true));
+            assert_eq!(prefs.toggle_value(2, 3), Some(false));
+            assert_eq!(prefs.toggle_value(2, 5), Some(true));
+            assert_eq!(prefs.toggle_value(3, 2), None); // three-way touch selector, not a switch
+            assert_eq!(prefs.toggle_value(4, 4), Some(prefs.reading_contrast));
+        }
     }
 }

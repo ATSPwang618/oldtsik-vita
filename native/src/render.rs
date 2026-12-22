@@ -54,6 +54,38 @@ struct NvlFrame {
 
 type NvlTransition<'a> = (NvlPage<'a>, NvlPage<'a>);
 
+pub(super) struct PreviewLayout {
+    key: (crate::localized_story::Language, bool, i32, i32, i32, i32),
+    rows: Vec<(String, usize)>,
+}
+
+// The preview follows the same word and punctuation boundaries as story text.
+// Keep the newest rows, including room for the live cursor at the end.
+fn preview_rows(
+    sample: [&str; 3],
+    capacity: usize,
+    advance: impl Fn(char) -> i32,
+) -> Vec<(String, usize)> {
+    let mut rows = Vec::new();
+    for (i, line) in sample.into_iter().enumerate() {
+        let width = if i == 2 { 346 } else { 370 };
+        // Measure each glyph just once, not for every prefix tested by wrap().
+        let mut widths = std::collections::HashMap::new();
+        let total: i32 = line
+            .chars()
+            .map(|ch| *widths.entry(ch).or_insert_with(|| advance(ch)))
+            .sum();
+        if total <= width {
+            rows.push((line.to_owned(), i));
+        } else {
+            let lines = text::wrap(line, width, |s| s.chars().map(|c| widths[&c]).sum());
+            rows.extend(lines.into_iter().map(|s| (s, i)));
+        }
+    }
+    rows.drain(..rows.len().saturating_sub(capacity));
+    rows
+}
+
 impl App {
     pub(super) fn image(&self, relative: &str, x: i32, y: i32, w: i32, h: i32, mode: i32) {
         let result = self
@@ -89,10 +121,13 @@ impl App {
         };
         let read_only = matches!(page, Page::Help | Page::About)
             || (page == Page::Settings && self.ui.tab == SETTINGS_ABOUT_TAB);
-        if !read_only {
+        if self.ui.focus_zone == FocusZone::Back {
+            hint(&[confirm, back], self.tr("返回", "Back"));
+        } else if !read_only {
             hint(
                 &[confirm],
                 match page {
+                    _ if self.ui.focus_zone == FocusZone::Tabs => self.tr("確認", "Confirm"),
                     Page::Data => self.tr("校驗", "Verify"),
                     Page::Chart => self.tr("詳情", "Details"),
                     Page::Gallery => self.tr("查看", "View"),
@@ -100,7 +135,9 @@ impl App {
                 },
             );
         }
-        hint(&[back], self.tr("返回", "Back"));
+        if self.ui.focus_zone != FocusZone::Back {
+            hint(&[back], self.tr("返回", "Back"));
+        }
         match page {
             Page::Gallery => hint(&[4, 5], self.tr("分類", "Category")),
             Page::Save | Page::Load | Page::Data => hint(&[4, 5], self.tr("翻頁", "Page")),
@@ -109,7 +146,9 @@ impl App {
             }
             Page::Chart => {
                 hint(&[4, 5], self.tr("篩選", "Filter"));
-                hint(&[2], self.tr("定位", "Locate"));
+                if self.ui.focus_zone != FocusZone::Back {
+                    hint(&[2], self.tr("定位", "Locate"));
+                }
             }
             Page::Music => hint(&[4, 5], self.tr("曲目／播放器", "Tracks / player")),
             _ => {}
@@ -144,8 +183,10 @@ impl App {
         };
         if page == Page::Gallery || links || endings {
             for next in [false, true] {
-                let label =
-                    footer_navigation_label(page == Page::Gallery, next, self.preferences.english);
+                let label = self.tr(
+                    footer_navigation_label(page == Page::Gallery, next, false),
+                    footer_navigation_label(page == Page::Gallery, next, true),
+                );
                 self.footer_action(
                     gallery_page_rect(next),
                     label,
@@ -166,7 +207,13 @@ impl App {
                 None,
             );
         }
-        if !self.status.is_empty() {
+        if slots
+            && self.ui.focus_zone == FocusZone::Content
+            && self.slot_actions_locked(self.media.ticks())
+        {
+            let label = self.tr("切換槽位中", "Changing slot");
+            self.footer_text(label, 742 - self.footer_width(label), QUIET_INK);
+        } else if !self.status.is_empty() {
             let right = if slots {
                 742
             } else if page == Page::Gallery || links || endings {
@@ -228,7 +275,28 @@ impl App {
         self.footer_text(label, x, ink);
     }
     pub fn render(&self) -> Result<(), String> {
+        let cold = match self.ui.page {
+            Page::Save => 1,
+            Page::Load => 2,
+            Page::Chart => 4,
+            Page::Gallery => 8,
+            Page::Music => 16,
+            Page::Settings => 32,
+            Page::Viewer => 64,
+            _ => 0,
+        };
+        let seen = self.seen_busy_pages.get();
+        if cold & !seen != 0 {
+            self.present_busy(self.tr("切換中…", "Switching…"))?;
+        }
+        self.seen_busy_pages.set(seen | cold);
         self.render_at(self.media.ticks())
+    }
+    /// Observe the existing App render once, then submit/replay only owned paint.
+    /// Transitional reference capture, not a second App or a new layout engine.
+    #[cfg(all(feature = "native-assets", feature = "media"))]
+    pub fn native_paint_at(&self, now: u32) -> Result<crate::native_assets::PaintTape, String> {
+        self.media.capture_paint(|| self.render_at(now))
     }
     #[doc(hidden)]
     pub fn render_at(&self, now: u32) -> Result<(), String> {
@@ -255,7 +323,89 @@ impl App {
         if captured {
             self.media.ui_end_styled(frame, None);
         }
-        result
+        result.and_then(|()| self.media.check_error())
+    }
+    pub(super) fn present_busy(&self, message: &str) -> Result<(), String> {
+        // Reuse the last composited frame; never reload a scene, read back GPU
+        // pixels, animate in a blocking loop, or allocate another render target.
+        let captured = self.media.ui_begin(true, true);
+        if !captured {
+            self.media.clear((16, 38, 68));
+        }
+        let notice = crate::localized_ui::power_notice(self.ui_language());
+        let width = self.media.width(message, 22, 0);
+        let notice_width = self.media.width(notice, 16, 0);
+        let w = (width.max(notice_width) + 60).max(248);
+        let card = Rect {
+            x: (960 - w) / 2,
+            y: (544 - 132) / 2,
+            w,
+            h: 132,
+        };
+        let surface = (227, 238, 252, 255);
+        self.moon_round(
+            Rect {
+                y: card.y + 3,
+                ..card
+            },
+            26,
+            (4, 15, 38, 68),
+        );
+        self.moon_round(card, 26, surface);
+        let moon = Rect {
+            x: (960 - 22) / 2,
+            y: card.y + 18,
+            w: 22,
+            h: 22,
+        };
+        self.moon_round(moon, 11, (44, 83, 133, 255));
+        self.moon_round(
+            Rect {
+                x: moon.x + 6,
+                y: moon.y - 3,
+                w: 19,
+                h: 19,
+            },
+            10,
+            surface,
+        );
+        self.moon_round(
+            Rect {
+                x: moon.x + 16,
+                y: moon.y + 4,
+                w: 4,
+                h: 4,
+            },
+            2,
+            (84, 136, 193, 255),
+        );
+        // Center the status itself, independently of the icon and translated warning.
+        self.row_caption(message, (960 - width) / 2, card, 22, INK);
+        self.row_caption(
+            notice,
+            (960 - notice_width) / 2,
+            Rect {
+                y: card.y + 87,
+                h: 24,
+                ..card
+            },
+            16,
+            QUIET_INK,
+        );
+        if captured {
+            self.media.ui_end_styled(
+                crate::ui_motion::Frame {
+                    changed: true,
+                    alpha: 255,
+                    offset: 0,
+                    style: crate::ui_motion::Style::Dissolve,
+                },
+                None,
+            );
+            self.ui_motion.borrow_mut().after_busy();
+        }
+        self.media.present();
+        self.media.check_error()
     }
     fn viewer_image(&self) -> Option<String> {
         let name = self.viewer_name()?;
@@ -325,7 +475,7 @@ impl App {
                 self.media.rect(0, 448, 960, 96, (6, 22, 76, 225));
                 let caption = format!(
                     "{}    {} {s}/{ns}    {} {v}/{nv}",
-                    scene.label(self.preferences.english),
+                    scene.label_with(|zh, en| self.tr(zh, en).to_owned()),
                     self.tr("場景", "Scene"),
                     self.tr("差分", "Var")
                 );
@@ -386,8 +536,8 @@ impl App {
                 self.render_stage(&self.vm.state.stage, self.phase_badge_alpha())?;
                 self.media.rect(0, 0, 960, 544, (11, 24, 49, 158));
             } else if !matches!(self.ui.page, Page::Title | Page::Confirm) {
-                self.image("gui/menu.png", 0, 0, 960, 544, 0);
-                self.media.rect(0, 0, 960, 544, (8, 20, 41, 38));
+                self.media
+                    .image(crate::sky::backdrop(self.ui.page), 0, 0, 960, 544, 255, 0)?;
             }
             if self.ui.page == Page::Title {
                 self.render_title_art()?;
@@ -456,7 +606,7 @@ impl App {
         if let Some(e) = self.render_error.borrow_mut().take() {
             return Err(e);
         }
-        Ok(())
+        self.media.check_error()
     }
     fn render_slots(&self, now: u32) {
         self.interior_header(self.tr(
@@ -474,7 +624,7 @@ impl App {
         for i in 0..4 {
             self.moon_panel(save_rect(i), 12);
         }
-        if self.ui.focus < QUICK_SLOT_FOCUS {
+        if self.ui.focus_zone == FocusZone::Content && self.ui.focus < QUICK_SLOT_FOCUS {
             let ornament = self.focus_indicator(save_rect(self.ui.focus.min(3)), now);
             self.moon_card_focus(ornament);
         }
@@ -482,7 +632,7 @@ impl App {
             let r = save_rect(i);
             let id = self.ui.slot_page * 4 + i + 1;
             let card = self.slot_card(id);
-            let thumb = self.saves.join(format!("slot-{id:03}.png"));
+            let thumb = self.slot_thumb(id);
             if matches!(card, SlotCard::Ready { .. }) && thumb.is_file() {
                 let _ = self.media.image(
                     &thumb.to_string_lossy(),
@@ -543,16 +693,27 @@ impl App {
 
     pub(super) fn interior_header(&self, title: &str) {
         let r = INTERIOR_BACK;
-        self.moon_panel(r, 22);
-        if self.ui.focus_zone == FocusZone::Back {
-            self.moon_round(r, 22, (64, 113, 166, 255));
-        }
+        let arrow = if self.ui.focus_zone == FocusZone::Back {
+            self.moon_round(
+                Rect {
+                    x: r.x - 3,
+                    y: r.y - 3,
+                    w: r.w + 6,
+                    h: r.h + 6,
+                },
+                25,
+                (137, 222, 255, 255),
+            );
+            self.moon_round(r, 22, (229, 241, 255, 255));
+            (22, 43, 70, 255)
+        } else {
+            self.moon_panel(r, 22);
+            (239, 245, 255, 255)
+        };
         let (x, y) = (r.x + 18, r.y + 22);
         for step in 0..7 {
-            self.media
-                .rect(x + step, y - step, 2, 2, (239, 245, 255, 255));
-            self.media
-                .rect(x + step, y + step, 2, 2, (239, 245, 255, 255));
+            self.media.rect(x + step, y - step, 2, 2, arrow);
+            self.media.rect(x + step, y + step, 2, 2, arrow);
         }
         self.row_caption(title, 90, r, 27, WHITE);
     }
@@ -570,9 +731,15 @@ impl App {
         let pause = page == Page::Pause;
         let sheet = page != Page::Help;
         let labels = self.labels();
+        let history = page == Page::History;
+        let count = if history {
+            self.history_rows.len()
+        } else {
+            labels.len()
+        };
         let start = self.ui.focus.saturating_add(1).saturating_sub(9);
         let first = menu_row_rect(page, 0);
-        let rows = labels.len().saturating_sub(start).min(9);
+        let rows = count.saturating_sub(start).min(9);
         let last = menu_row_rect(page, rows.saturating_sub(1));
         self.moon_panel(
             Rect {
@@ -586,7 +753,7 @@ impl App {
         if pause {
             self.render_pause_context();
         }
-        if labels.is_empty() {
+        if count == 0 {
             self.row_caption(
                 self.tr("尚無閱讀記錄", "No reading history yet"),
                 first.x + 14,
@@ -596,26 +763,44 @@ impl App {
             );
             return;
         }
-        if sheet {
+        let content_focus = sheet && self.ui.focus_zone == FocusZone::Content;
+        if content_focus {
             let focus = menu_row_rect(page, self.ui.focus - start);
             self.moon_round(self.focus_indicator(focus, now), 9, (58, 100, 146, 255));
         }
-        for (i, label) in labels.iter().enumerate().skip(start).take(9) {
+        let label_at = |i: usize| {
+            if history {
+                self.history_rows[i].1.as_str()
+            } else {
+                labels[i].as_str()
+            }
+        };
+        for (i, label) in (start..start + rows).map(|i| (i, label_at(i))) {
             let r = menu_row_rect(page, i - start);
             let inset = 14;
-            if i + 1 < start + rows && (!sheet || (i != self.ui.focus && i + 1 != self.ui.focus)) {
+            if i + 1 < start + rows
+                && (!content_focus || (i != self.ui.focus && i + 1 != self.ui.focus))
+            {
                 self.media
                     .line(r.x + inset, r.y + r.h, r.w - 2 * inset, (143, 177, 219, 45));
             }
             if sheet {
-                let ink = if i == self.ui.focus { WHITE } else { SILVER };
+                let ink = if content_focus && i == self.ui.focus {
+                    WHITE
+                } else {
+                    SILVER
+                };
                 let size = if pause || page == Page::Extras {
                     23
                 } else {
                     20
                 };
-                let short = self.ellipsize(label, r.w - 2 * inset, size, 0);
-                self.row_caption(&short, r.x + inset, r, size, ink);
+                if history {
+                    self.row_caption(label, r.x + inset, r, size, ink);
+                } else {
+                    let short = self.ellipsize(label, r.w - 2 * inset, size, 0);
+                    self.row_caption(&short, r.x + inset, r, size, ink);
+                }
             } else {
                 let lines =
                     text::wrap(label, r.w - 2 * inset, |line| self.media.width(line, 17, 0));
@@ -663,7 +848,7 @@ impl App {
         let panel = CONFIRM_PANEL;
         self.moon_round(panel, 25, (19, 41, 68, 255));
         let (title, detail, action) = self.confirmation_copy();
-        let lines = text::wrap(&title, panel.w - 48, |line| self.media.width(line, 25, 0));
+        let lines = text::wrap(title, panel.w - 48, |line| self.media.width(line, 25, 0));
         let top = if lines.len() > 1 { 184 } else { 196 };
         for (i, line) in lines.iter().take(3).enumerate() {
             let r = Rect {
@@ -823,7 +1008,10 @@ impl App {
             16,
             (19, 41, 68, 255),
         );
-        if self.ui.focus_zone == FocusZone::Content && self.ui.focus < labels.len() {
+        if self.ui.focus_zone == FocusZone::Content
+            && self.ui.focus < labels.len()
+            && !self.language_locked(self.ui.focus)
+        {
             let r = settings_row_rect(self.ui.focus);
             let target = Rect {
                 x: r.x + 6,
@@ -837,6 +1025,10 @@ impl App {
         for (i, label) in labels.iter().enumerate() {
             let r = settings_row_rect(i);
             let (name, value) = label.split_once("   ").unwrap_or((label, ""));
+            if self.language_locked(i) {
+                self.render_locked_language(r, name, value);
+                continue;
+            }
             let stepper = self.ui.tab == 4 && matches!(i, 0 | 2 | 3);
             let slider = self.ui.tab == 2 && i < 3;
             let right = r.x + r.w - 17;
@@ -904,8 +1096,7 @@ impl App {
                 self.row_caption("-", 323, r, 18, WHITE);
                 self.row_caption(value, 386 - w / 2, r, 16, WHITE);
                 self.row_caption("+", 438, r, 18, WHITE);
-            } else if matches!(value, "ON" | "OFF") {
-                let on = value == "ON";
+            } else if let Some(on) = self.preferences.toggle_value(self.ui.tab, i) {
                 let y = r.y + r.h / 2 - 11;
                 self.moon_round(
                     Rect {
@@ -949,14 +1140,85 @@ impl App {
         self.render_settings_preview(now);
     }
 
+    fn render_locked_language(&self, r: Rect, name: &str, value: &str) {
+        // Show the restriction before interaction, including when the D-pad skips this row.
+        let muted = (161, 172, 186);
+        let hint = (181, 193, 206);
+        let bg = (37, 52, 70, 255);
+        self.moon_round(
+            Rect {
+                x: r.x + 6,
+                y: r.y + 1,
+                w: r.w - 12,
+                h: r.h - 2,
+            },
+            9,
+            bg,
+        );
+        let (x, y) = (r.x + 18, r.y + 14);
+        let steel = (159, 173, 191, 255);
+        self.moon_round(
+            Rect {
+                x: x + 2,
+                y,
+                w: 10,
+                h: 13,
+            },
+            5,
+            steel,
+        );
+        self.moon_round(
+            Rect {
+                x: x + 4,
+                y: y + 2,
+                w: 6,
+                h: 10,
+            },
+            3,
+            bg,
+        );
+        self.moon_round(
+            Rect {
+                x,
+                y: y + 7,
+                w: 14,
+                h: 11,
+            },
+            3,
+            steel,
+        );
+        self.media.rect(x + 6, y + 10, 2, 5, bg);
+        let vx = r.x + r.w - 17 - self.media.width(value, 16, 0);
+        self.row_caption(value, vx, r, 16, muted);
+        let available = vx - x - 34;
+        for (line, offset, size, ink) in
+            [(name, 3, 16, muted), (self.language_hint(), 23, 14, hint)]
+        {
+            let line = self.ellipsize(line, available, size, 0);
+            self.row_caption(
+                &line,
+                x + 25,
+                Rect {
+                    y: r.y + offset,
+                    h: 20,
+                    ..r
+                },
+                size,
+                ink,
+            );
+        }
+    }
+
     fn render_settings_preview(&self, now: u32) {
         let r = Rect {
             x: 508,
             y: 154,
             w: 420,
-            h: 245,
+            h: 286,
         };
         self.moon_round(r, 16, (10, 25, 44, 255));
+        self.media
+            .line(r.x + 24, 393, r.w - 48, (111, 148, 191, 85));
         self.media.text(
             self.tr("閱讀效果 · LIVE PREVIEW", "READING · LIVE PREVIEW"),
             532,
@@ -968,16 +1230,32 @@ impl App {
         let p = &self.preferences;
         let face = [0, 2, 3, 4, 5][p.font.min(4)];
         let pitch = p.font_size + p.line_gap;
-        for (i, line) in [
+        let sample = [
             self.tr("月光從窗沿落下來。", "Moonlight fell through the window."),
             self.tr("那些未曾說出口的話，", "Some words were never said."),
             self.tr("彷彿都藏在夜色裏。", "The night kept them."),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ];
+        let key = (
+            self.story_language(),
+            p.english,
+            p.font_size,
+            face,
+            p.tracking,
+            pitch,
+        );
+        let mut layout = self.preview_layout.borrow_mut();
+        if layout.as_ref().is_none_or(|last| last.key != key) {
+            let capacity = (1 + 133 / pitch.max(1)) as usize;
+            let rows = preview_rows(sample, capacity, |ch| {
+                self.media.story_width(ch, p.font_size, face) + p.tracking
+            });
+            *layout = Some(PreviewLayout { key, rows });
+        }
+        let rows = &layout.as_ref().unwrap().rows;
+        let first = 301 - (rows.len() as i32 - 1) * pitch / 2;
+        for (i, (line, paragraph)) in rows.iter().enumerate() {
             let mut x = 532;
-            let baseline = 238 + i as i32 * pitch;
+            let baseline = first + i as i32 * pitch;
             for glyph in line.chars() {
                 let advance = self.media.story_width(glyph, p.font_size, face);
                 if x + advance > 902 {
@@ -989,7 +1267,7 @@ impl App {
                     (p.font_size, face),
                     WHITE,
                     i32::from(p.reading_contrast),
-                    if i == 0 && p.reading_contrast {
+                    if *paragraph == 0 && p.reading_contrast {
                         128
                     } else {
                         255
@@ -997,7 +1275,7 @@ impl App {
                 );
                 x += advance + p.tracking;
             }
-            if i == 2 && p.ctc {
+            if i + 1 == rows.len() && p.ctc {
                 self.render_wait_cursor_at(
                     Rect {
                         x: (x + 5).min(902),
@@ -1017,12 +1295,12 @@ impl App {
             self.tr("字體缺失 · 使用回退", "Font missing · fallback")
         };
         self.media
-            .text(&self.ellipsize(family, 224, 15, 0), 510, 415, 15, 0, SILVER);
+            .text(&self.ellipsize(family, 210, 15, 0), 532, 407, 15, 0, SILVER);
         let metrics = format!("{} px  ·  +{} px", p.font_size, p.line_gap);
         self.media.text(
             &metrics,
-            928 - self.media.width(&metrics, 15, 0),
-            415,
+            904 - self.media.width(&metrics, 15, 0),
+            407,
             15,
             0,
             SILVER,
@@ -1058,11 +1336,7 @@ impl App {
         self.moon_round(GALLERY_CATEGORY_BAR, 16, (25, 52, 79, 255));
         for (i, cat) in self.gallery.categories.iter().enumerate() {
             let r = gallery_category_rect(i);
-            let label = if self.preferences.english {
-                cat.english
-            } else {
-                cat.chinese
-            };
+            let label = self.tr(cat.chinese, cat.english);
             if i == self.ui.tab {
                 self.moon_focus(Rect {
                     x: r.x + 3,
@@ -1138,7 +1412,7 @@ impl App {
             let label = format!(
                 "{:02} {}",
                 start + j + 1,
-                scene.label(self.preferences.english)
+                scene.label_with(|zh, en| self.tr(zh, en).to_owned())
             );
             let count = format!("{}/{}", unlocked.len(), scene.variants.len());
             let caption = Rect {
@@ -1434,6 +1708,83 @@ impl App {
     fn reading_pitch(&self) -> i32 {
         self.preferences.font_size + self.preferences.line_gap
     }
+    pub(super) fn open_history(&mut self) -> Result<(), String> {
+        // Layout newest first and stop as soon as seven display rows are available.
+        // Keep only a row caption and its owning rollback snapshot index, not a
+        // second transcript; the original save/rollback state is untouched.
+        const ROWS: usize = 7;
+        let size = self.preferences.font_size;
+        let face = [0, 2, 3, 4, 5][self.preferences.font];
+        let tracking = self.preferences.tracking;
+        let limit = if let Some(cursor) = &self.cursor {
+            cursor.visible().min(self.reading_page_limit()?)
+        } else {
+            usize::MAX
+        };
+        let mut widths = std::collections::HashMap::new();
+        let mut rows = Vec::with_capacity(ROWS);
+        for (index, state) in self.vm.history.iter().enumerate().rev() {
+            let Some(raw) = state.page.last() else {
+                continue;
+            };
+            // A choice can snapshot the preceding paragraph again. Associate its
+            // single preview with the newer state so restoring it reopens choices.
+            if self
+                .vm
+                .history
+                .get(index + 1)
+                .is_some_and(|next| next.pending_choice.is_some() && next.page == state.page)
+            {
+                continue;
+            }
+            let current = state.pc == self.vm.state.pc && state.page == self.vm.state.page;
+            let visible = if current { limit } else { usize::MAX };
+            let plain = text::plain(raw)?;
+            for ch in plain.chars().filter(|ch| *ch != '\n') {
+                widths.entry(ch).or_insert_with(|| {
+                    self.media
+                        .story_width(if ch.is_control() { ' ' } else { ch }, size, face)
+                });
+            }
+            let lines = text::layout(
+                std::slice::from_ref(raw),
+                NVL_WIDTH,
+                self.reading_pitch(),
+                visible,
+                |s| text::tracked_width(s, tracking, |ch| widths[&ch]),
+            )?;
+            for line in lines.into_iter().rev() {
+                let mut label = String::new();
+                for span in line.spans {
+                    label.extend(
+                        span.text
+                            .chars()
+                            .map(|ch| if ch.is_control() { ' ' } else { ch }),
+                    );
+                }
+                if !label.trim().is_empty() {
+                    rows.push((index, label));
+                    if rows.len() == ROWS {
+                        break;
+                    }
+                }
+            }
+            if rows.len() == ROWS {
+                break;
+            }
+        }
+        self.media.check_error()?;
+        rows.reverse();
+        let width = menu_row_rect(Page::History, 0).w - 28;
+        for (_, label) in &mut rows {
+            *label = self.ellipsize(label, width, 20, 0);
+        }
+        self.media.check_error()?;
+        self.history_rows = rows;
+        self.ui.open(Page::History);
+        Ok(())
+    }
+
     fn reading_layout(&self) -> Result<std::cell::Ref<'_, ReadingLayout>, String> {
         self.layout_nvl(&self.vm.state.page)
     }
@@ -1688,7 +2039,7 @@ impl App {
             draw(old_veil, new_veil)
         })();
         self.media.transition_end();
-        result
+        result.and_then(|()| self.media.check_error())
     }
 
     fn draw_transition_frame(
@@ -1933,5 +2284,27 @@ mod footer_typography_tests {
         ] {
             assert_eq!(footer_navigation_label(pages, next, english), expected);
         }
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    #[test]
+    fn wrap_at_english_word_boundary_and_keep_cursor_row_when_space_is_tight() {
+        let sample = [
+            "Moonlight fell through the window.",
+            "Some words were never said.",
+            "The night kept them.",
+        ];
+        let rows = super::preview_rows(sample, 4, |c| if c == ' ' { 7 } else { 13 });
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].0.trim(), "Moonlight fell through the");
+        assert_eq!(rows[1].0, "window.");
+        assert_eq!(rows[0].1, 0);
+        assert_eq!(rows[1].1, 0);
+        let large = super::preview_rows(sample, 3, |_| 18);
+        assert_eq!(large.len(), 3);
+        assert_eq!(large.last().unwrap().1, 2);
+        assert!(large.last().unwrap().0.ends_with("them."));
     }
 }

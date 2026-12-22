@@ -1,8 +1,14 @@
-use crate::{app::App, text, ui::Page};
+use crate::{app::App, ui::Page};
 impl App {
+    pub(super) fn label_count(&self) -> usize {
+        if self.ui.page == Page::History {
+            self.history_rows.len()
+        } else {
+            self.labels().len()
+        }
+    }
     pub(super) fn labels(&self) -> Vec<String> {
-        let en = self.preferences.english;
-        let pair = |zh: &str, enstr: &str| if en { enstr.to_owned() } else { zh.to_owned() };
+        let pair = |zh: &str, enstr: &str| self.tr(zh, enstr).to_owned();
         match self.ui.page {
             Page::Title => self.title_labels(),
             Page::Pause => vec![
@@ -34,7 +40,7 @@ impl App {
             Page::Chart => self
                 .chart_indices()
                 .iter()
-                .map(|i| self.chart.fields(*i, en).title.to_owned())
+                .map(|i| self.chart_fields(*i).title.to_owned())
                 .collect(),
             Page::ChartDetail => self.chart_detail_labels(),
             Page::Gallery => self.filtered_gallery(),
@@ -44,11 +50,7 @@ impl App {
                     .iter()
                     .enumerate()
                     .map(|(i, id)| {
-                        let label = self.program.metadata["OST_TRACKS"]
-                            .get(i)
-                            .and_then(|r| r.get(if en { 2 } else { 1 }))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(id);
+                        let label = self.music_meta(i, 1);
                         format!("{id}  {label}")
                     })
                     .collect::<Vec<_>>();
@@ -62,17 +64,7 @@ impl App {
                 ]);
                 v
             }
-            Page::History => self
-                .vm
-                .history
-                .iter()
-                .map(|s| {
-                    s.page
-                        .last()
-                        .and_then(|t| text::plain(t).ok())
-                        .unwrap_or_default()
-                })
-                .collect(),
+            Page::History => Vec::new(), // Prepared once by open_history.
             Page::Affection => self.affection_labels(),
             Page::Confirm => vec![pair("確認", "Confirm"), pair("取消", "Cancel")],
             Page::Help => vec![
@@ -115,7 +107,7 @@ impl App {
             .category(self.ui.tab)
             .scenes
             .iter()
-            .map(|scene| scene.label(self.preferences.english))
+            .map(|scene| scene.label_with(|zh, en| self.tr(zh, en).to_owned()))
             .collect()
     }
 }

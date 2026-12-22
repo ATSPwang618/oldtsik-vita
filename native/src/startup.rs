@@ -7,14 +7,46 @@ pub struct Report {
     pub details: Vec<String>,
 }
 
+#[cfg(feature = "media")]
 pub fn open(root: PathBuf, saves: PathBuf) -> Result<App, Report> {
     open_with_title_music(root, saves, true)
 }
 
+#[cfg(any(feature = "media", all(target_os = "vita", feature = "native-video")))]
 pub fn open_with_title_music(
     root: PathBuf,
     saves: PathBuf,
     title_music: bool,
+) -> Result<App, Report> {
+    #[cfg(feature = "media")]
+    let factory_root = root.clone();
+    #[cfg(all(target_os = "vita", feature = "native-video"))]
+    let factory_saves = saves.clone();
+    open_with_media(root, saves, title_music, move |data| {
+        #[cfg(feature = "media")]
+        {
+            Media::with_data(factory_root.to_str().ok_or("Non UTF8 root")?, data)
+        }
+        #[cfg(all(target_os = "vita", feature = "native-video"))]
+        {
+            let multimedia = crate::native_audio::NativeMultimedia::open_vita(
+                data.clone(),
+                crate::native_video::FallbackTitleVideo::vita(),
+            )?;
+            Media::open_vita(
+                data.clone(),
+                Some(Path::new("app0:")),
+                Some(&factory_saves),
+                multimedia,
+            )
+        }
+    })
+}
+pub fn open_with_media(
+    root: PathBuf,
+    saves: PathBuf,
+    title_music: bool,
+    factory: impl FnOnce(&crate::pak::Data) -> Result<Media, String>,
 ) -> Result<App, Report> {
     const MASK: &str = "gui/transitions/bands-v1.bin";
     let data = crate::pak::Data::open(&root).map_err(|e| Report {
@@ -48,7 +80,7 @@ pub fn open_with_title_music(
             details: vec![format!("Invalid transition mask: {MASK}")],
         });
     }
-    App::new_with_title_music(root, saves, title_music).map_err(|error| Report {
+    App::open_with_media(root, saves, title_music, factory).map_err(|error| Report {
         details: vec![error],
     })
 }
@@ -84,14 +116,36 @@ pub fn action(code: i32, x: i32, y: i32) -> Action {
 
 pub struct DiagnosticMedia(Media);
 impl DiagnosticMedia {
+    pub fn with_media(media: Media) -> Self {
+        Self(media)
+    }
+    pub fn render_once(&self, report: &Report, root: &Path) -> Result<(), String> {
+        self.render(report, root);
+        self.0.present();
+        self.0.check_error()
+    }
+
+    #[cfg(any(feature = "media", all(target_os = "vita", feature = "native-video")))]
     pub fn new() -> Result<Self, String> {
         Media::diagnostic().map(Self)
     }
     pub fn wait(&self, report: &Report, root: &Path) -> Action {
         loop {
-            self.render(report, root);
-            self.0.present();
+            if let Err(error) = self.render_once(report, root) {
+                crate::diagnostic_log::write(
+                    crate::diagnostic_log::Level::Error,
+                    format_args!("DATA recovery render failed: {error}"),
+                );
+                return Action::Exit;
+            }
             let (code, x, y) = self.0.poll();
+            if let Err(error) = self.0.check_error() {
+                crate::diagnostic_log::write(
+                    crate::diagnostic_log::Level::Error,
+                    format_args!("DATA recovery screen failed: {error}"),
+                );
+                return Action::Exit;
+            }
             let next = action(code, x, y);
             if next != Action::None {
                 return next;

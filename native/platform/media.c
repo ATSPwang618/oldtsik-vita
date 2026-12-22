@@ -9,12 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef __vita__
-#include <psp2/ctrl.h>
-#include <psp2/touch.h>
-#include <psp2/power.h>
-unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
-#endif
+#include "render_work.h"
 extern int bg_movie_draw(SDL_Renderer *, int);
 extern void bg_movie_stop(void);
 extern void bg_native_lifecycle_init(void);
@@ -34,7 +29,8 @@ static SDL_Texture *old_scene,*new_scene,*reading_veil,*wait_cursor;
 static SDL_Texture *ui_canvas,*ui_history,*ui_from;
 static int ui_valid,ui_available;
 static int mono_r=-1,mono_g=255,mono_b=255,ambient_r=255,ambient_g=255,ambient_b=255;
-static SDL_Window *window;static SDL_Renderer *renderer;
+static SDL_Window *window;static SDL_Renderer *renderer;static int frame_pace_ms=10;
+static int frame_delay_for_flags(Uint32 flags){return (flags&SDL_RENDERER_PRESENTVSYNC)?0:10;}
 int bg_title_movie(int kind) { return bg_movie_draw(renderer, kind); }
 void bg_title_movie_stop(void) { bg_movie_stop(); }
 static TTF_Font *fonts[8][64];static char font_paths[8][1024];static int font_failed[8][64];
@@ -48,7 +44,7 @@ static SDL_AudioFormat audio_format;
 static int focus_audio_suspended,focus_music_paused,focus_channel_paused[8];
 
 
-typedef struct {SDL_Texture *texture;char key[2048];size_t bytes;uint64_t age;int w,h,luma;} Cache;
+typedef struct {SDL_Texture *texture;char key[2048];size_t bytes;uint64_t age;int w,h,luma,ascent;} Cache;
 static Cache pictures[64],texts[768];static uint64_t clock_id;static size_t picture_bytes,text_bytes;
 static void error(const char *where,const char *why){snprintf(last_error,sizeof(last_error),"%s: %s",where,why?why:"");}
 const char *bg_error(void){return last_error;}
@@ -74,10 +70,6 @@ int bg_init_diagnostic(void) {
  }
  SDL_RenderSetLogicalSize(renderer, 960, 544);
  SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-#ifdef __vita__
- sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
- sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
-#endif
  for (int i = 0; i < SDL_NumJoysticks(); ++i) {
   if (SDL_IsGameController(i)) { controller = SDL_GameControllerOpen(i); if (controller) break; }
  }
@@ -100,22 +92,16 @@ int bg_init(const char *root, int packed){
  if(!renderer)renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);
  if(!window||!renderer){error("Renderer",SDL_GetError());TTF_Quit();IMG_Quit();bg_quit_diagnostic();return -1;}
  SDL_RenderSetLogicalSize(renderer,960,544);SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
+ SDL_RendererInfo render_info;
+ frame_pace_ms=SDL_GetRendererInfo(renderer,&render_info)==0?frame_delay_for_flags(render_info.flags):10;
  if(packed)root="@tsipak";
  snprintf(font_paths[0],1024,"%s/fonts/body.ttf",root);snprintf(font_paths[1],1024,"%s/fonts/heading.ttf",root);snprintf(font_paths[2],1024,"%s/fonts/kai.ttf",root);
  snprintf(font_paths[3],1024,"%s/fonts/sans.ttf",root);
  const char *family[]={"jinling-bold.ttf","jinling-fine.ttf","jinwen-title.ttf","jinwen-title-alt.ttf"};
  for(int i=0;i<4;i++){
   snprintf(font_paths[4+i],1024,"%s/fonts/%s",root,family[i]);
-#ifdef __vita__
-  char bundled[128];snprintf(bundled,sizeof(bundled),"app0:fonts/%s",family[i]);
-  SDL_RWops *file=SDL_RWFromFile(bundled,"rb");
-  if(file){SDL_RWclose(file);snprintf(font_paths[4+i],1024,"%s",bundled);}
-#endif
  }
  if(Mix_OpenAudio(44100,MIX_DEFAULT_FORMAT,2,1024)<0){error("Audio",Mix_GetError());TTF_Quit();IMG_Quit();bg_quit_diagnostic();return -1;}Mix_AllocateChannels(8);Mix_QuerySpec(&audio_frequency,&audio_format,&audio_channels);audio_frame_bytes=(SDL_AUDIO_BITSIZE(audio_format)/8)*audio_channels;
-#ifdef __vita__
- sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT,SCE_TOUCH_SAMPLING_STATE_START);
-#endif
  // Optional artwork from the user data directory, never required to boot.
  char cursor_path[1024];
  int path_len=snprintf(cursor_path,sizeof(cursor_path),"%s/gui/remake-wait-cursor.png",root);
@@ -145,12 +131,61 @@ int bg_button_icon(int icon,int cx,int y){
  const SDL_Rect src={icon*48,0,48,24},dst={cx-24,y,48,24};
  return SDL_RenderCopy(renderer,ui_buttons,&src,&dst)==0;
 }
+/* Counters are opt-in: no file/network output or timing work in drawing. */
+static BgRenderWork render_work;
+static int profile_ui;
+void bg_profile_ui(int enabled){profile_ui=enabled;}
+void bg_render_work(BgRenderWork *out){*out=render_work;}
+#define WORK(field,n) do{if(profile_ui)render_work.field+=(n);}while(0)
+static Sint64 SDLCALL font_size(SDL_RWops *rw){return SDL_RWsize(rw->hidden.unknown.data1);}
+static Sint64 SDLCALL font_seek(SDL_RWops *rw,Sint64 n,int whence){return SDL_RWseek(rw->hidden.unknown.data1,n,whence);}
+static size_t SDLCALL font_read(SDL_RWops *rw,void *out,size_t size,size_t count){
+ size_t n=SDL_RWread(rw->hidden.unknown.data1,out,size,count);
+ WORK(font_reads,1);WORK(font_read_bytes,n*size);return n;
+}
+static size_t SDLCALL font_write(SDL_RWops *rw,const void *in,size_t size,size_t count){(void)rw;(void)in;(void)size;(void)count;return 0;}
+static int SDLCALL font_close(SDL_RWops *rw){int r=SDL_RWclose(rw->hidden.unknown.data1);SDL_FreeRW(rw);return r;}
+static SDL_RWops *font_source(const char *path){
+ SDL_RWops *source=bg_asset_rw(path);if(!source)return NULL;
+ SDL_RWops *rw=SDL_AllocRW();if(!rw){SDL_RWclose(source);return NULL;}
+ rw->type=SDL_RWOPS_UNKNOWN;rw->hidden.unknown.data1=source;
+ rw->size=font_size;rw->seek=font_seek;rw->read=font_read;rw->write=font_write;rw->close=font_close;return rw;
+}
+/* Bounded, renderer-lifetime CPU caches. No font bytes or new GPU textures. */
+#define METRIC_SLOTS 1024
+#define METRIC_KEY 512
+typedef struct {char text[METRIC_KEY];uint32_t hash;int face,size,width,midline,chosen,flags;} Metric;
+static Metric metrics[METRIC_SLOTS];
+static uint32_t text_hash(const char *s,int face,int size){uint32_t h=2166136261u^(uint32_t)face^((uint32_t)size<<16);while(*s){h^=(unsigned char)*s++;h*=16777619u;}return h?h:1;}
+static Metric *metric_for(const char *text,int face,int size){
+ if(strlen(text)>=METRIC_KEY)return NULL;
+ uint32_t hash=text_hash(text,face,size);unsigned base=hash%METRIC_SLOTS;
+ for(unsigned i=0;i<8;i++){
+  Metric *m=&metrics[(base+i)%METRIC_SLOTS];
+  if(!m->hash){m->hash=hash;m->face=face;m->size=size;memcpy(m->text,text,strlen(text)+1);return m;}
+  if(m->hash==hash&&m->face==face&&m->size==size&&!strcmp(m->text,text))return m;
+ }
+ Metric *m=&metrics[base];memset(m,0,sizeof(*m));m->hash=hash;m->face=face;m->size=size;memcpy(m->text,text,strlen(text)+1);return m;
+}
+#define GLYPH_SLOTS 4096
+typedef struct {TTF_Font *font;uint32_t glyph;int provided;} GlyphCoverage;
+static GlyphCoverage glyph_coverage[GLYPH_SLOTS];
+static int glyph_provided(TTF_Font *font,uint32_t glyph){
+ unsigned base=(unsigned)(((uintptr_t)font>>4)^(glyph*2654435761u))%GLYPH_SLOTS;
+ for(unsigned i=0;i<8;i++){
+  GlyphCoverage *entry=&glyph_coverage[(base+i)%GLYPH_SLOTS];
+  if(!entry->font){WORK(cmap_checks,1);*entry=(GlyphCoverage){font,glyph,TTF_GlyphIsProvided32(font,glyph)};return entry->provided;}
+  if(entry->font==font&&entry->glyph==glyph)return entry->provided;
+ }
+ WORK(cmap_checks,1);int provided=TTF_GlyphIsProvided32(font,glyph);glyph_coverage[base]=(GlyphCoverage){font,glyph,provided};return provided;
+}
 static TTF_Font *open_font(int id,int size){
  if(id<0||id>=8)return NULL;
  if(size<8)size=8;
  if(size>63)size=63;
  if(!fonts[id][size]&&!font_failed[id][size]){
-  SDL_RWops *rw=bg_asset_rw(font_paths[id]);
+  SDL_RWops *rw=font_source(font_paths[id]);
+  WORK(font_opens,1);
   fonts[id][size]=rw?TTF_OpenFontRW(rw,1,size):NULL;
   font_failed[id][size]=!fonts[id][size];
  }
@@ -162,20 +197,28 @@ static uint32_t utf8next(const unsigned char **str){const unsigned char *s=*str;
 static int covers(TTF_Font *font,const char *text){
  if(!font)return 0;
  const unsigned char *s=(const unsigned char*)text;
- while(*s)if(!TTF_GlyphIsProvided32(font,utf8next(&s)))return 0;
+ while(*s)if(!glyph_provided(font,utf8next(&s)))return 0;
  return 1;
 }
 static int choose_font_id(int id,int size,const char *str){
- if(covers(open_font(id,size),str))return id;
- const int fallback[]={id==6?7:5,5,0,1};
- for(int i=0;i<4;i++)if(fallback[i]!=id&&covers(open_font(fallback[i],size),str))return fallback[i];
- return open_font(id,size)?id:0;
+ Metric *m=metric_for(str,id,size);if(m&&(m->flags&4))return m->chosen;
+ int selected=id;
+ if(!covers(open_font(id,size),str)){
+  const int fallback[]={id==6?7:5,5,0,1};int found=0;
+  for(int i=0;i<4;i++)if(fallback[i]!=id&&covers(open_font(fallback[i],size),str)){selected=fallback[i];found=1;break;}
+  if(!found)selected=open_font(id,size)?id:0;
+ }
+ if(m){m->chosen=selected;m->flags|=4;}return selected;
 }
 static TTF_Font *choosefont(int id,int size,const char *str){return getfont(choose_font_id(id,size,str),size);}
 int bg_font_actual(int id,const char *str){return choose_font_id(id,24,str);}
 const char *bg_font_path(int id){return id>=0&&id<8?font_paths[id]:"";}
 const char *bg_font_family(int id){TTF_Font *f=open_font(id,24);const char *name=f?TTF_FontFaceFamilyName(f):NULL;return name?name:"";}
-int bg_measure(const char *text,int size,int face){TTF_Font *f=choosefont(face,size,text);int w=0,h=0;if(f)TTF_SizeUTF8(f,text,&w,&h);return w;}
+int bg_measure(const char *text,int size,int face){
+ Metric *m=metric_for(text,face,size);if(m&&(m->flags&1))return m->width;
+ TTF_Font *f=choosefont(face,size,text);int w=0,h=0;
+ if(f){WORK(measure_calls,1);if(TTF_SizeUTF8(f,text,&w,&h)==0&&m){m->width=w;m->flags|=1;}}return w;
+}
 void bg_clear(int r,int g,int b){SDL_SetRenderDrawColor(renderer,r,g,b,255);SDL_RenderClear(renderer);}
 void bg_rect(int x,int y,int w,int h,int r,int g,int b,int a){SDL_Rect rect={x,y,w,h};SDL_SetRenderDrawColor(renderer,r,g,b,a);SDL_RenderFillRect(renderer,&rect);}
 /* Atlas geometry is the output contract of tools/import_remake_cursor.py. */
@@ -230,21 +273,21 @@ void bg_record(int x,int y,int radius){
 void bg_line(int x,int y,int w,int r,int g,int b,int a){SDL_SetRenderDrawColor(renderer,r,g,b,a);SDL_RenderDrawLine(renderer,x,y,x+w,y);}
 static void draw_text(const char *text,int x,int y,int size,int face,int r,int g,int b,int outline,int alpha,int baseline){
  if(!text||!text[0])return;
- char key[2048];snprintf(key,sizeof(key),"%d:%d:%d:%d:%d:%d:%s",size,face,r,g,b,outline,text);Cache *item=NULL;
- TTF_Font *font=choosefont(face,size,text);if(!font){error("font",TTF_GetError());return;}
+ char key[2048];snprintf(key,sizeof(key),"%d:%d:%d:%s",size,face,outline,text);Cache *item=NULL;
  for(int i=0;i<768;i++)if(texts[i].texture&&!strcmp(texts[i].key,key)){item=&texts[i];break;}
  if(!item){
-  SDL_Color color={r,g,b,255};
-  TTF_SetFontOutline(font,outline);SDL_Surface *surface=TTF_RenderUTF8_Blended(font,text,color);TTF_SetFontOutline(font,0);
+  TTF_Font *font=choosefont(face,size,text);if(!font){error("font",TTF_GetError());return;}
+  SDL_Color color={255,255,255,255};
+  WORK(rasterizations,1);TTF_SetFontOutline(font,outline);SDL_Surface *surface=TTF_RenderUTF8_Blended(font,text,color);TTF_SetFontOutline(font,0);
   if(!surface){error("text",TTF_GetError());return;}
   size_t bytes=(size_t)surface->w*surface->h*4;
   if(bytes>8*1024*1024){SDL_FreeSurface(surface);return;}
   SDL_Texture *texture=SDL_CreateTextureFromSurface(renderer,surface);
   if(!texture){SDL_FreeSurface(surface);error("text texture",SDL_GetError());return;}
-  item=reserve(texts,768,&text_bytes,8*1024*1024,bytes);item->texture=texture;item->w=surface->w;item->h=surface->h;item->bytes=bytes;snprintf(item->key,sizeof(item->key),"%s",key);text_bytes+=bytes;SDL_FreeSurface(surface);
+  item=reserve(texts,768,&text_bytes,8*1024*1024,bytes);item->texture=texture;item->w=surface->w;item->h=surface->h;item->ascent=TTF_FontAscent(font);item->bytes=bytes;snprintf(item->key,sizeof(item->key),"%s",key);text_bytes+=bytes;SDL_FreeSurface(surface);
  }
- item->age=++clock_id;SDL_SetTextureAlphaMod(item->texture,alpha);
- SDL_Rect dst={x-outline,y-outline-(baseline?TTF_FontAscent(font):0),item->w,item->h};SDL_RenderCopy(renderer,item->texture,NULL,&dst);
+ item->age=++clock_id;WORK(text_draws,1);SDL_SetTextureColorMod(item->texture,r,g,b);SDL_SetTextureAlphaMod(item->texture,alpha);
+ SDL_Rect dst={x-outline,y-outline-(baseline?item->ascent:0),item->w,item->h};SDL_RenderCopy(renderer,item->texture,NULL,&dst);
 }
 /* Keep the preferred UI face for the covered part of a caption. Only a missing
  * glyph (not an entire line) uses a fallback. Measure and draw the same runs. */
@@ -267,7 +310,7 @@ static int ui_text(const char *text,int x,int y,int size,int face,int r,int g,in
   while(*end){
    const unsigned char *next=end;
    Uint32 glyph=utf8next(&next);
-   if(chosen==face){if(!primary||!TTF_GlyphIsProvided32(primary,glyph))break;}
+   if(chosen==face){if(!primary||!glyph_provided(primary,glyph))break;}
    else break; /* An isolated missing glyph never changes neighboring glyphs. */
    end=next;
   }
@@ -279,6 +322,7 @@ static int ui_text(const char *text,int x,int y,int size,int face,int r,int g,in
  return advance;
 }
 int bg_text_midline(const char *text,int size,int face){
+ Metric *metric=metric_for(text,face,size);if(metric&&(metric->flags&2))return metric->midline;
  TTF_Font *primary=open_font(face,size),*whole=choosefont(face,size,text);
  int split=(face==4||face==7)&&primary&&!covers(primary,text)&&strlen(text)<2048;
  int lo=0,hi=0,found=0;
@@ -292,13 +336,14 @@ int bg_text_midline(const char *text,int size,int face){
    font=choosefont(face,size,ch);
   }
   int minx,maxx,miny,maxy;
+  WORK(metric_calls,1);
   if(font&&TTF_GlyphMetrics32(font,glyph,&minx,&maxx,&miny,&maxy,NULL)==0&&minx<maxx&&miny<maxy){
    if(!found||miny<lo)lo=miny;
    if(!found||maxy>hi)hi=maxy;
    found=1;
   }
  }
- return found?(lo+hi+1)/2:size/3;
+ int result=found?(lo+hi+1)/2:size/3;metric=metric_for(text,face,size);if(metric){metric->midline=result;metric->flags|=2;}return result;
 }
 int bg_ui_measure(const char *text,int size,int face){return ui_text(text,0,0,size,face,0,0,0,0,0,0);}
 void bg_text(const char *text,int x,int y,int size,int face,int r,int g,int b){ui_text(text,x,y,size,face,r,g,b,0,1,0);}
@@ -326,11 +371,17 @@ static int reading_luma(const SDL_Surface *s){
  }
  return (sum+16*12*128)/(16*12*256);
 }
-static int draw_image(const char *path,int x,int y,int w,int h,int alpha,int mode,int *luma){
+static int draw_image(const unsigned char *png,int bytes,const char *path,int x,int y,int w,int h,int alpha,int mode,int *luma){
  char key[2048];snprintf(key,sizeof(key),"%d:%d:%d:%d:%d:%d:%s",mono_r,mono_g,mono_b,ambient_r,ambient_g,ambient_b,path);
  Cache *item=NULL;for(int i=0;i<64;i++)if(pictures[i].texture&&!strcmp(pictures[i].key,key)){item=&pictures[i];break;}
  if(!item){
-  SDL_Surface *loaded=asset_image(path);if(!loaded){error(path,IMG_GetError());return -1;}
+  WORK(image_loads,1);
+  SDL_Surface *loaded;
+  if(png){
+   SDL_RWops *rw=SDL_RWFromConstMem(png,bytes);
+   loaded=rw?IMG_Load_RW(rw,1):NULL;
+  }else loaded=asset_image(path);
+  if(!loaded){error(path,IMG_GetError());return -1;}
   SDL_Surface *surface=SDL_ConvertSurfaceFormat(loaded,SDL_PIXELFORMAT_RGBA32,0);SDL_FreeSurface(loaded);if(!surface)return -1;
   size_t bytes=surface->w*surface->h*4;if(bytes>32*1024*1024){SDL_FreeSurface(surface);error(path,"image exceeds texture budget");return -1;}
   if(mono_r>=0||ambient_r!=255||ambient_g!=255||ambient_b!=255){
@@ -346,6 +397,7 @@ static int draw_image(const char *path,int x,int y,int w,int h,int alpha,int mod
   item=reserve(pictures,64,&picture_bytes,32*1024*1024,bytes);item->texture=SDL_CreateTextureFromSurface(renderer,surface);item->w=surface->w;item->h=surface->h;item->luma=reading_luma(surface);item->bytes=bytes;snprintf(item->key,sizeof(item->key),"%s",key);picture_bytes+=bytes;SDL_FreeSurface(surface);
  }
  item->age=++clock_id;SDL_SetTextureBlendMode(item->texture,SDL_BLENDMODE_BLEND);SDL_SetTextureAlphaMod(item->texture,alpha);
+ if(png)SDL_SetTextureScaleMode(item->texture,SDL_ScaleModeLinear);
  SDL_Rect dst={x,y,w,h},src={0,0,item->w,item->h};
  if(mode==1){double scale=(double)w/item->w;if((double)h/item->h<scale)scale=(double)h/item->h;dst.w=item->w*scale;dst.h=item->h*scale;dst.x+=(w-dst.w)/2;dst.y+=(h-dst.h)/2;}
  if(mode==2){double aspect=(double)w/h;if((double)item->w/item->h>aspect){src.w=item->h*aspect;src.x=(item->w-src.w)/2;}else{src.h=item->w/aspect;src.y=(item->h-src.h)/2;}}
@@ -353,18 +405,22 @@ static int draw_image(const char *path,int x,int y,int w,int h,int alpha,int mod
  if(luma)*luma=item->luma;
  return 0;
 }
-int bg_image(const char *path,int x,int y,int w,int h,int alpha,int mode){
- return draw_image(path,x,y,w,h,alpha,mode,NULL);
+int bg_image(const unsigned char *png,int bytes,const char *path,int x,int y,int w,int h,int alpha,int mode){
+ return draw_image(png,bytes,path,x,y,w,h,alpha,mode,NULL);
 }
 int bg_stage_image(const char *path,int x,int y,int w,int h,int mode){
  int luma;
- return draw_image(path,x,y,w,h,255,mode,&luma)<0?-1:luma;
+ return draw_image(NULL,0,path,x,y,w,h,255,mode,&luma)<0?-1:luma;
 }
 void bg_present(void){SDL_RenderPresent(renderer);}
+void bg_frame_pace(void){if(frame_pace_ms)SDL_Delay(frame_pace_ms);}
+#ifdef BG_TEST_INPUT
+int bg_test_frame_pace_ms(int flags){return frame_delay_for_flags((Uint32)flags);}
+#endif
 void bg_delay(int ms){SDL_Delay(ms);}
 uint32_t bg_ticks(void){return SDL_GetTicks();}
 int bg_screenshot(const char *path){SDL_Surface *s=SDL_CreateRGBSurfaceWithFormat(0,960,544,32,SDL_PIXELFORMAT_RGBA32);if(!s)return -1;if(SDL_RenderReadPixels(renderer,NULL,SDL_PIXELFORMAT_RGBA32,s->pixels,s->pitch)<0){SDL_FreeSurface(s);return -1;}int result=IMG_SavePNG(s,path);SDL_FreeSurface(s);return result;}
-#if defined(__vita__) || defined(BG_TEST_INPUT)
+#if defined(BG_TEST_INPUT)
 /* Shared by production Vita input and the threshold regression test. */
 static int touch_swipe_right(int dx,int dy){return dx>=120&&abs(dy)<=90;}
 typedef struct {int active,consumed,id,x,y;} BgTouchState;
@@ -385,20 +441,6 @@ static int touch_sample(BgTouchState *state,int pressed,int id,int tx,int ty,int
 #endif
 /* 1..4 directions, 5 confirm(lower face),6 back(right face),7 Start,8/9 shoulders,
    10 auto,11 skip,12 history,13 quit,14 touch,19 right-swipe rollback. Rust owns confirm swap. */
-#ifdef __vita__
-static int bg_poll_vita(int *x,int *y){
- static unsigned old=0;static uint32_t next_repeat=0;SceCtrlData pad;sceCtrlPeekBufferPositive(0,&pad,1);
- unsigned buttons=pad.buttons;if(pad.ly<64)buttons|=SCE_CTRL_UP;if(pad.ly>192)buttons|=SCE_CTRL_DOWN;if(pad.lx<64)buttons|=SCE_CTRL_LEFT;if(pad.lx>192)buttons|=SCE_CTRL_RIGHT;
- unsigned pressed=buttons&~old;uint32_t now=SDL_GetTicks();
- if(buttons!=old)next_repeat=now+350;else if(now>=next_repeat){pressed=buttons&(SCE_CTRL_UP|SCE_CTRL_DOWN|SCE_CTRL_LEFT|SCE_CTRL_RIGHT);next_repeat=now+100;}old=buttons;
- unsigned bits[]={SCE_CTRL_UP,SCE_CTRL_DOWN,SCE_CTRL_LEFT,SCE_CTRL_RIGHT,SCE_CTRL_CROSS,SCE_CTRL_CIRCLE,SCE_CTRL_START,SCE_CTRL_LTRIGGER,SCE_CTRL_RTRIGGER,SCE_CTRL_SQUARE,SCE_CTRL_SELECT,SCE_CTRL_TRIANGLE};
- for(int i=0;i<12;i++)if(pressed&bits[i])return i+1;
- static BgTouchState touch_state;SceTouchData touch;sceTouchPeek(SCE_TOUCH_PORT_FRONT,&touch,1);
- int touch_code=touch_sample(&touch_state,touch.reportNum>0,touch.reportNum?touch.report[0].id:0,
-  touch.reportNum?touch.report[0].x/2:0,touch.reportNum?touch.report[0].y*544/1088:0,x,y);
- return touch_code;
-}
-#endif
 /* Native controls and SDL lifecycle events share one arbitration boundary. */
 static int bg_poll_sources(int *x,int *y,int native_controls,int native_code,int title_hover){
  if(native_code)return native_code;
@@ -423,14 +465,15 @@ static int bg_poll_sources(int *x,int *y,int native_controls,int native_code,int
  }
  return 0;
 }
+int bg_slot_direction_held(void){
+ const Uint8 *keys=SDL_GetKeyboardState(NULL);
+ return keys[SDL_SCANCODE_UP] || keys[SDL_SCANCODE_DOWN] || (controller &&
+  (SDL_GameControllerGetButton(controller,SDL_CONTROLLER_BUTTON_DPAD_UP) ||
+   SDL_GameControllerGetButton(controller,SDL_CONTROLLER_BUTTON_DPAD_DOWN)));
+}
 int bg_poll(int *x,int *y,int title_hover){
  int lifecycle=bg_native_lifecycle_poll();if(lifecycle)return lifecycle;
-#ifdef __vita__
- (void)title_hover;
- return bg_poll_sources(x,y,1,bg_poll_vita(x,y),0);
-#else
  return bg_poll_sources(x,y,0,0,title_hover);
-#endif
 }
 #ifdef BG_TEST_INPUT
 int bg_test_poll_vita(int native_code){int x=0,y=0;return bg_poll_sources(&x,&y,1,native_code,0);}
@@ -545,7 +588,7 @@ void bg_quit(void){
  if(ui_history)SDL_DestroyTexture(ui_history);
  if(ui_from)SDL_DestroyTexture(ui_from);
  ui_canvas=ui_history=ui_from=NULL;ui_valid=ui_available=0;
-if(record_texture){SDL_DestroyTexture(record_texture);record_texture=NULL;}if(controller){SDL_GameControllerClose(controller);controller=NULL;}if(old_scene)SDL_DestroyTexture(old_scene);if(new_scene)SDL_DestroyTexture(new_scene);old_scene=new_scene=NULL;clear_cache(pictures,64,&picture_bytes);clear_cache(texts,768,&text_bytes);Mix_HaltMusic();if(music)Mix_FreeMusic(music);music=NULL;music_path[0]=0;Mix_HaltChannel(-1);if(ambient)Mix_FreeChunk(ambient);ambient=NULL;ambient_path[0]=0;ambient_paused=0;focus_audio_suspended=0;for(int i=0;i<4;i++){if(effects[i])Mix_FreeChunk(effects[i]);effects[i]=NULL;}for(int j=0;j<8;j++)for(int i=0;i<64;i++){if(fonts[j][i])TTF_CloseFont(fonts[j][i]);fonts[j][i]=NULL;font_failed[j][i]=0;}Mix_CloseAudio();TTF_Quit();IMG_Quit();bg_pack_close();SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();}/* Captured scene transition, no text/UI in the targets. */
+if(record_texture){SDL_DestroyTexture(record_texture);record_texture=NULL;}if(controller){SDL_GameControllerClose(controller);controller=NULL;}if(old_scene)SDL_DestroyTexture(old_scene);if(new_scene)SDL_DestroyTexture(new_scene);old_scene=new_scene=NULL;clear_cache(pictures,64,&picture_bytes);clear_cache(texts,768,&text_bytes);Mix_HaltMusic();if(music)Mix_FreeMusic(music);music=NULL;music_path[0]=0;Mix_HaltChannel(-1);if(ambient)Mix_FreeChunk(ambient);ambient=NULL;ambient_path[0]=0;ambient_paused=0;focus_audio_suspended=0;for(int i=0;i<4;i++){if(effects[i])Mix_FreeChunk(effects[i]);effects[i]=NULL;}for(int j=0;j<8;j++)for(int i=0;i<64;i++){if(fonts[j][i])TTF_CloseFont(fonts[j][i]);fonts[j][i]=NULL;font_failed[j][i]=0;}memset(metrics,0,sizeof(metrics));memset(glyph_coverage,0,sizeof(glyph_coverage));Mix_CloseAudio();TTF_Quit();IMG_Quit();bg_pack_close();SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();}/* Captured scene transition, no text/UI in the targets. */
 static SDL_Rect stage_clip;
 void bg_stage_clip(int enabled,int x,int y,int w,int h){stage_clip=(SDL_Rect){x,y,w,h};SDL_RenderSetClipRect(renderer,enabled?&stage_clip:NULL);}
 static SDL_Texture *scene_target(void){SDL_Texture *t=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,960,544);if(t)SDL_SetTextureBlendMode(t,SDL_BLENDMODE_BLEND);return t;}
@@ -558,6 +601,7 @@ int bg_ui_begin(int changed,int modal){
  if(!ui_available){SDL_SetRenderTarget(renderer,NULL);return 0;}
  if(changed&&ui_valid){SDL_Texture *swap=ui_from;ui_from=ui_history;ui_history=swap;}
  SDL_RenderSetClipRect(renderer,NULL);
+ WORK(ui_passes,1);
  if(SDL_SetRenderTarget(renderer,ui_canvas)<0){ui_available=0;SDL_SetRenderTarget(renderer,NULL);return 0;}
  if(modal){
   SDL_SetRenderDrawColor(renderer,6,22,76,255);SDL_RenderClear(renderer);
@@ -568,12 +612,18 @@ int bg_ui_begin(int changed,int modal){
 }
 /* Style IDs mirror Rust ui_motion::Style. No extra render targets. */
 static void ui_layer(SDL_Texture *texture,int alpha,const SDL_Rect *src,const SDL_Rect *dest){
- SDL_SetTextureAlphaMod(texture,(Uint8)alpha);
+ WORK(ui_copies,1);SDL_SetTextureAlphaMod(texture,(Uint8)alpha);
  SDL_RenderCopy(renderer,texture,src,dest);
  SDL_SetTextureAlphaMod(texture,255);
 }
 void bg_ui_end_styled(int alpha,int offset,int style,const int *geometry,const char *artwork){
  if(!ui_available){SDL_SetRenderTarget(renderer,NULL);return;}
+ if(!ui_valid||alpha==255){
+  SDL_RenderSetClipRect(renderer,NULL);
+  SDL_SetRenderTarget(renderer,NULL);ui_layer(ui_canvas,255,NULL,NULL);
+  SDL_Texture *swap=ui_history;ui_history=ui_canvas;ui_canvas=swap;ui_valid=1;return;
+ }
+ WORK(ui_passes,1);
  if(SDL_SetRenderTarget(renderer,ui_history)<0){
   SDL_SetRenderTarget(renderer,NULL);ui_layer(ui_canvas,255,NULL,NULL);ui_valid=0;ui_available=0;return;
  }
@@ -597,12 +647,12 @@ void bg_ui_end_styled(int alpha,int offset,int style,const int *geometry,const c
   if(opening){
    ui_layer(ui_from,255,NULL,NULL);
    SDL_SetRenderDrawColor(renderer,6,14,34,(Uint8)(alpha*160/255));SDL_RenderFillRect(renderer,NULL);
-   bg_image(artwork,dst.x,dst.y,dst.w,dst.h,160+alpha*95/255,0);
+   bg_image(NULL,0,artwork,dst.x,dst.y,dst.w,dst.h,160+alpha*95/255,0);
    if(alpha>181)ui_layer(ui_canvas,(alpha-181)*255/74,NULL,NULL);
   }else{
    ui_layer(ui_canvas,255,NULL,NULL);
    if(alpha<86)ui_layer(ui_from,(86-alpha)*255/86,NULL,NULL);
-   bg_image(artwork,dst.x,dst.y,dst.w,dst.h,255-alpha*alpha/255,0);
+   bg_image(NULL,0,artwork,dst.x,dst.y,dst.w,dst.h,255-alpha*alpha/255,0);
   }
  }else{
   ui_layer(ui_from,255,NULL,NULL);

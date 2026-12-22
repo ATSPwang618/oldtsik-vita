@@ -167,7 +167,9 @@ fn chart_prologue_unlock_details_links_locate_and_dispatch_match_reference_rules
     app.input(Input::Confirm).unwrap();
     app.input(Input::R).unwrap();
     app.input(Input::R).unwrap();
-    app.input(Input::Up).unwrap();
+    for _ in 0..9 {
+        app.input(Input::Down).unwrap();
+    }
     assert_eq!(app.ui.focus, 9, "all nine ending links remain reachable");
     app.render().unwrap();
     app.input(Input::Confirm).unwrap();

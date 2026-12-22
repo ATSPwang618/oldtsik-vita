@@ -1,4 +1,4 @@
-name: Vita engine (no game data)
+name: Native GXM Vita engine (no game data)
 
 on:
   workflow_dispatch:
@@ -13,9 +13,15 @@ on:
       - 'tools/**'
       - 'vita_asset_pipeline/**'
       - 'tests/test_vita_pipeline.py'
+      - 'tests/test_catalogue.py'
+      - 'tests/test_story_alignment.py'
+      - 'tests/test_localization.py'
+      - '.gitattributes'
       - 'tests/test_pak.py'
       - 'tests/test_title_video.py'
       - 'tests/test_vita_ci.py'
+      - 'tests/test_native_gxm.py'
+      - 'native/licenses/**'
   pull_request:
     paths:
       - '.github/workflows/vita-build.yml'
@@ -27,9 +33,15 @@ on:
       - 'tools/**'
       - 'vita_asset_pipeline/**'
       - 'tests/test_vita_pipeline.py'
+      - 'tests/test_catalogue.py'
+      - 'tests/test_story_alignment.py'
+      - 'tests/test_localization.py'
+      - '.gitattributes'
       - 'tests/test_pak.py'
       - 'tests/test_title_video.py'
       - 'tests/test_vita_ci.py'
+      - 'tests/test_native_gxm.py'
+      - 'native/licenses/**'
 
 permissions:
   contents: read
@@ -66,9 +78,16 @@ jobs:
         run: |
           "$PYTHON" -m unittest discover -s tests -p test_vita_pipeline.py
           "$PYTHON" -m unittest discover -s tests -p test_pak.py
+          "$PYTHON" -m unittest discover -s tests -p test_catalogue.py
+          "$PYTHON" -m unittest discover -s tests -p test_story_alignment.py
+          "$PYTHON" -m unittest discover -s tests -p test_localization.py
           "$PYTHON" -m unittest discover -s tests -p test_title_video.py
           "$PYTHON" -m unittest discover -s tests -p test_vita_ci.py
-      - name: Build portable VPK without private inputs
+          "$HOME/.cargo/bin/cargo" test --manifest-path native/Cargo.toml --locked --test diagnostic_log --test frame_profile --test localized_story --test localized_ui
+      - name: Check native game ELF verifier contracts
+        run: |
+          "$PYTHON" -m unittest discover -s tests -p test_native_gxm.py
+      - name: Build native GXM portable VPK without private inputs
         run: |
           test ! -e old-game
           test ! -e native/local-data
@@ -81,4 +100,5 @@ jobs:
           path: |
             dist/vita-ci/blueglass-native.vpk
             dist/vita-ci/blueglass-native.json
+            native/validation/actual-game-elf.json
           if-no-files-found: error

@@ -1,9 +1,13 @@
+use crate::localized_story::{Catalogue, Language};
 use crate::{ir::*, platform::Media, save, text, ui::*, vm::*};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+const SLOT_SETTLE_MS: u32 = 140;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Preferences {
     pub english: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_language: Option<Language>,
     pub circle_confirm: bool,
     #[serde(default)]
     pub touch_rollback: usize,
@@ -49,6 +53,7 @@ impl Preferences {
     fn defaults_for(vita: bool) -> Self {
         Self {
             english: false,
+            story_language: None,
             circle_confirm: false,
             touch_rollback: 0,
             font_size: 24,
@@ -114,6 +119,8 @@ pub struct App {
     pub(super) data_check: crate::data_ui::DataCheck,
     slot_cards: std::cell::RefCell<std::collections::BTreeMap<usize, (SlotStamp, SlotCard)>>,
     story_overlay: crate::story_overlay::Applied,
+    active_locale: Option<Catalogue>,
+    locale_assets: [bool; 2],
     pub gallery: crate::gallery::Catalog,
     pub chart: crate::chart::Chart,
     pub(super) chart_node: Option<usize>,
@@ -128,6 +135,7 @@ pub struct App {
     last_effects: u64,
     pub(super) cursor: Option<text::Cursor>,
     pub(super) reading_layout: std::cell::RefCell<Option<crate::render::ReadingLayout>>,
+    pub(super) preview_layout: std::cell::RefCell<Option<crate::render::PreviewLayout>>,
     last_tick: u32,
     paused_at: Option<u32>,
     suspended_at: Option<u32>,
@@ -136,16 +144,50 @@ pub struct App {
     pub(super) viewer_origin: Option<crate::gallery::Viewer>,
     pub(super) reading_text_pc: usize,
     pub(super) reading_motion: std::cell::RefCell<crate::reading_motion::Motion>,
+    pub(super) seen_busy_pages: std::cell::Cell<u16>,
+    pub(super) history_rows: Vec<(usize, String)>,
+    slot_direction_held: bool,
+    slot_navigated_at: Option<u32>,
     pub(super) ui_motion: std::cell::RefCell<crate::ui_motion::Motion>,
 }
+fn read_locale(
+    program: &Program,
+    data: &crate::pak::Data,
+    language: Language,
+) -> Result<Catalogue, String> {
+    let catalogue = Catalogue::load(program, data, language)?;
+    if include_str!("../../vita_asset_pipeline/locale_ui_keys.txt")
+        .lines()
+        .any(|key| catalogue.ui(key).is_none())
+    {
+        return Err(format!("Incomplete {} UI catalogue", language.code()));
+    }
+    Ok(catalogue)
+}
+
 impl App {
+    #[cfg(feature = "media")]
     pub fn new(root: PathBuf, saves: PathBuf) -> Result<Self, String> {
         Self::new_with_title_music(root, saves, true)
     }
+    #[cfg(feature = "media")]
     pub(crate) fn new_with_title_music(
         root: PathBuf,
         saves: PathBuf,
         title_music: bool,
+    ) -> Result<Self, String> {
+        let media_root = root.clone();
+        Self::open_with_media(root, saves, title_music, |data| {
+            Media::with_data(media_root.to_str().ok_or("Non UTF8 path")?, data)
+        })
+    }
+    /// Shared actual game constructor. The selected backend must supply real
+    /// services; no SDL initialization or fallback is performed on native builds.
+    pub fn open_with_media(
+        root: PathBuf,
+        saves: PathBuf,
+        title_music: bool,
+        create_media: impl FnOnce(&crate::pak::Data) -> Result<Media, String>,
     ) -> Result<Self, String> {
         let data =
             crate::pak::Data::open(&root).map_err(|e| format!("{}: {e}", crate::pak::NAME))?;
@@ -155,15 +197,42 @@ impl App {
         let mut program = Program::from_bytes(&story).map_err(|e| format!("story.json: {e}"))?;
         drop(story);
         let story_overlay = crate::story_overlay::apply_data(&mut program, &data)?;
-        let mut vm = Vm::new(&program, "start")?;
         std::fs::create_dir_all(&saves).map_err(|e| e.to_string())?;
-        let preferences: Preferences = match save::read_bounded(&saves.join("preferences.json")) {
+        let mut preferences: Preferences = match save::read_bounded(&saves.join("preferences.json"))
+        {
             Ok(bytes) => save::decode_document("preferences-v1", &bytes)
                 .map_err(|err| format!("preferences.json: {err}"))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Preferences::default(),
             Err(e) => return Err(e.to_string()),
         };
         preferences.validate()?;
+        let locale_assets = [Language::English, Language::Japanese]
+            .map(|language| language.asset().is_some_and(|file| data.has(file)));
+        let mut active_locale = None;
+        let mut status = String::new();
+        if let Some(language) = preferences
+            .story_language
+            .filter(|lang| *lang != Language::Chinese)
+        {
+            let result = read_locale(&program, &data, language)
+                .and_then(|next| Catalogue::replace(&mut program, &mut active_locale, Some(next)));
+            if let Err(error) = result {
+                crate::diagnostic_log::write(
+                    crate::diagnostic_log::Level::Warn,
+                    format_args!("LOCALE {} unavailable: {error}", language.code()),
+                );
+                let warning = "語言包無法載入，已使用中文劇情";
+                status = crate::localized_ui::lookup(language, warning)
+                    .unwrap_or(warning)
+                    .into();
+                preferences.story_language = Some(Language::Chinese);
+                preferences.english = false;
+            }
+        }
+        if let Some(language) = preferences.story_language {
+            preferences.english = language == Language::English;
+        }
+        let mut vm = Vm::new(&program, "start")?;
         match save::read_bounded(&saves.join("global.json")) {
             Ok(bytes) => {
                 vm.global = save::decode_document(&program.source_id, &bytes)
@@ -176,7 +245,7 @@ impl App {
         let chart = crate::chart::Chart::from_metadata(&program.metadata)?;
         let tracks = (1..=10).map(|i| format!("{i:02}")).collect();
         let title_art = crate::title::TitleArt::new(&data);
-        let media = Media::with_data(root.to_str().ok_or("Non UTF8 path")?, &data)?;
+        let media = create_media(&data)?;
         let mut app = Self {
             program,
             vm,
@@ -186,7 +255,7 @@ impl App {
             data,
             saves,
             preferences,
-            status: String::new(),
+            status,
             quit: false,
             auto: false,
             skip: false,
@@ -196,6 +265,8 @@ impl App {
             data_check: Default::default(),
             slot_cards: Default::default(),
             story_overlay,
+            active_locale,
+            locale_assets,
             gallery,
             chart,
             chart_node: None,
@@ -210,6 +281,7 @@ impl App {
             last_effects: 0,
             cursor: None,
             reading_layout: std::cell::RefCell::new(None),
+            preview_layout: Default::default(),
             last_tick: 0,
             paused_at: None,
             suspended_at: None,
@@ -218,6 +290,10 @@ impl App {
             viewer_origin: None,
             reading_text_pc: 0,
             reading_motion: Default::default(),
+            seen_busy_pages: Default::default(),
+            history_rows: Vec::new(),
+            slot_direction_held: false,
+            slot_navigated_at: None,
             ui_motion: Default::default(),
         };
         app.apply_preferences();
@@ -226,17 +302,105 @@ impl App {
         }
         Ok(app)
     }
-    pub(super) fn tr<'a>(&self, zh: &'a str, en: &'a str) -> &'a str {
-        if self.preferences.english {
+    pub(super) fn tr<'a>(&'a self, zh: &'a str, en: &'a str) -> &'a str {
+        if let Some(value) = self.active_locale.as_ref().and_then(|locale| locale.ui(zh)) {
+            value
+        } else if self.story_language() == Language::Japanese {
+            crate::localized_ui::lookup(Language::Japanese, zh).unwrap_or(zh)
+        } else if self.preferences.english {
             en
         } else {
             zh
         }
     }
+    pub fn story_language(&self) -> Language {
+        self.active_locale
+            .as_ref()
+            .map_or(Language::Chinese, Catalogue::language)
+    }
+    pub(super) fn ui_language(&self) -> Language {
+        if self.preferences.english {
+            Language::English
+        } else {
+            self.story_language()
+        }
+    }
+    pub(super) fn locale_options(&self) -> bool {
+        self.locale_assets.iter().any(|&installed| installed)
+    }
+    pub(super) fn change_story_language(&mut self, delta: i32) -> Result<(), String> {
+        if self.ui.reading_context() {
+            self.status = self.language_hint().into();
+            return Ok(());
+        }
+        let available = [Language::Chinese, Language::English, Language::Japanese];
+        let current = available
+            .iter()
+            .position(|&language| language == self.story_language())
+            .unwrap_or(0);
+        let next = (1..available.len())
+            .map(|offset| {
+                (current as i32 + offset as i32 * delta.signum()).rem_euclid(available.len() as i32)
+                    as usize
+            })
+            .find(|&i| i != current && (i == 0 || self.locale_assets[i - 1]));
+        let Some(next) = next else { return Ok(()) };
+        let language = available[next];
+        self.present_busy(self.tr("切換中…", "Switching…"))?;
+        let catalogue = if language == Language::Chinese {
+            None
+        } else {
+            match read_locale(&self.program, &self.data, language) {
+                Ok(catalogue) => Some(catalogue),
+                Err(error) => {
+                    crate::diagnostic_log::write(
+                        crate::diagnostic_log::Level::Warn,
+                        format_args!("LOCALE {} rejected: {error}", language.code()),
+                    );
+                    self.status = self
+                        .tr(
+                            "語言包缺失、不完整或不相容",
+                            "Language pack missing, incomplete or incompatible",
+                        )
+                        .into();
+                    return Ok(());
+                }
+            }
+        };
+        // On the title side there is no live reading cursor to migrate. Keep
+        // unlocks, but never mix a prior language's history with the new one.
+        let mut vm = Vm::new(&self.program, "start")?;
+        Catalogue::replace(&mut self.program, &mut self.active_locale, catalogue)?;
+        vm.global = std::mem::take(&mut self.vm.global);
+        self.vm = vm;
+        self.cursor = None;
+        self.wait = None;
+        self.choices.clear();
+        self.read_page = 0;
+        self.history_rows.clear();
+        self.reading_layout.get_mut().take();
+        self.slot_cards.get_mut().clear();
+        self.preferences.story_language = Some(language);
+        self.preferences.english = language == Language::English;
+        self.apply_preferences();
+        self.status = self
+            .tr("已切換介面與劇情", "Interface and story language changed")
+            .into();
+        self.persist()
+    }
     pub(super) fn apply_preferences(&mut self) {
         self.vm.global.vars.insert(
             "persistent.ui_lang".into(),
-            Value::Text(if self.preferences.english { "en" } else { "zh" }.into()),
+            Value::Text(
+                if self.story_language() == Language::Japanese {
+                    "ja"
+                } else if self.preferences.english {
+                    "en"
+                } else {
+                    "zh"
+                }
+                .into(),
+            ),
         );
         self.vm.global.vars.insert(
             "persistent.enable_cinematic_motion".into(),
@@ -312,6 +476,10 @@ impl App {
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(file);
+        crate::diagnostic_log::write(
+            crate::diagnostic_log::Level::Warn,
+            format_args!("AUDIO optional {file}: {reason}"),
+        );
         eprintln!("Optional audio {file}: {reason}");
         self.status = format!(
             "{}: {display}",
@@ -610,6 +778,7 @@ impl App {
     }
 
     fn begin(&mut self, label: &str, preset: Option<&serde_json::Value>) -> Result<(), String> {
+        self.present_busy(self.tr("切換中…", "Switching…"))?;
         self.reading_motion.borrow_mut().reset();
         let global = self.vm.global.clone();
         self.vm = Vm::new(&self.program, label)?;
@@ -631,57 +800,68 @@ impl App {
         self.sync_audio(None);
         self.advance()
     }
-    pub(super) fn confirmation_copy(&self) -> (String, &str, &str) {
-        let default = self.tr("確認", "Confirm");
-        let (title, detail, action) = match self.confirm.as_ref() {
+    pub(super) fn confirmation_copy(&self) -> (&str, &str, &str) {
+        let (detail, action) = match self.confirm.as_ref() {
             Some(ConfirmAction::New) => (
-                None,
                 self.tr(
                     "舊的記憶依然保存在存檔裏。",
                     "Your existing saves will be kept.",
                 ),
                 self.tr("開始遊戲", "Start game"),
             ),
-            Some(ConfirmAction::Load(i)) => (
-                Some(if self.preferences.english {
-                    format!("Load slot {i}?")
-                } else {
-                    format!("讀取存檔 {i}？")
-                }),
+            Some(ConfirmAction::Load(_)) => (
                 self.tr("回到這個存檔的進度。", "Resume from this save."),
                 self.tr("讀取存檔", "Load save"),
             ),
-            Some(ConfirmAction::Save(i)) => (
-                Some(if self.preferences.english {
-                    format!("Overwrite slot {i}?")
-                } else {
-                    format!("覆蓋存檔 {i}？")
-                }),
+            Some(ConfirmAction::Save(_)) => (
                 self.tr(
                     "此欄位的舊進度將被取代。",
                     "This replaces the previous save in this slot.",
                 ),
                 self.tr("覆蓋存檔", "Overwrite"),
             ),
-            _ => (None, "", default),
+            Some(ConfirmAction::Delete(_)) => (
+                self.tr("刪除後無法復原。", "This cannot be undone."),
+                self.tr("刪除", "Delete"),
+            ),
+            _ => ("", self.tr("確認", "Confirm")),
         };
-        (
-            title.unwrap_or_else(|| self.message.clone()),
-            detail,
-            action,
-        )
+        (&self.message, detail, action)
+    }
+    fn ask_load(&mut self, id: usize) {
+        let message = if id == 0 {
+            self.tr("讀取快捷存檔？", "Load quick save?").into()
+        } else {
+            self.tr("讀取存檔 %slot%？", "Load slot %slot%?")
+                .replace("%slot%", &id.to_string())
+        };
+        self.ask(ConfirmAction::Load(id), message);
     }
     pub(super) fn ask(&mut self, action: ConfirmAction, message: String) {
         self.confirm = Some(action);
         self.message = message;
         self.ui.open(Page::Confirm)
     }
+    fn language_save_path(&self, name: &str) -> PathBuf {
+        if let Some(locale) = &self.active_locale {
+            self.saves.join(format!(
+                "{}-{}-{name}",
+                locale.language().code(),
+                locale.edition()
+            ))
+        } else {
+            self.saves.join(name)
+        }
+    }
     pub(super) fn slot(&self, id: usize) -> PathBuf {
         if id == 0 {
-            self.saves.join("quick.json")
+            self.language_save_path("quick.json")
         } else {
-            self.saves.join(format!("slot-{id:03}.json"))
+            self.language_save_path(&format!("slot-{id:03}.json"))
         }
+    }
+    pub(super) fn slot_thumb(&self, id: usize) -> PathBuf {
+        self.language_save_path(&format!("slot-{id:03}.png"))
     }
     pub(super) fn slot_card(&self, id: usize) -> SlotCard {
         let path = self.slot(id);
@@ -717,6 +897,7 @@ impl App {
     }
 
     fn save_slot(&mut self, id: usize) -> Result<(), String> {
+        self.present_busy(self.tr("存檔中…", "Saving…"))?;
         self.capture_audio_position();
         let reading = save::ReadingState {
             cursor: self.cursor.clone(),
@@ -743,12 +924,8 @@ impl App {
         // A save thumbnail depicts the story, not the outgoing menu blend.
         self.reading_motion.borrow_mut().reset();
         let result = self.render_content(self.media.ticks()).and_then(|()| {
-            self.media.screenshot(
-                &self
-                    .saves
-                    .join(format!("slot-{id:03}.png"))
-                    .to_string_lossy(),
-            )
+            self.media
+                .screenshot(&self.slot_thumb(id).to_string_lossy())
         });
         self.ui.page = thumb_page;
         result?;
@@ -761,12 +938,13 @@ impl App {
         Ok(())
     }
     fn load_slot(&mut self, id: usize) -> Result<(), String> {
+        self.present_busy(self.tr("讀檔中…", "Loading…"))?;
         let saved = match save::read_slot(&self.program, &self.slot(id)) {
             Ok(saved) => saved,
             Err(reason) => {
                 self.slot_cards.get_mut().remove(&id);
                 let slot = if id == 0 {
-                    "QUICK".into()
+                    self.tr("快捷存檔位", "Quick slot").into()
                 } else {
                     format!("{id:03}")
                 };
@@ -792,9 +970,13 @@ impl App {
             .choices(&self.program)?
             .into_iter()
             .map(|(item, original)| {
-                self.story_overlay
-                    .caption(pc, item)
-                    .map_or(original, str::to_owned)
+                if self.active_locale.is_some() {
+                    original
+                } else {
+                    self.story_overlay
+                        .caption(pc, item)
+                        .map_or(original, str::to_owned)
+                }
             })
             .collect())
     }
@@ -844,7 +1026,7 @@ impl App {
             ConfirmAction::Delete(id) => {
                 std::fs::remove_file(self.slot(id)).map_err(|e| e.to_string())?;
                 self.slot_cards.get_mut().remove(&id);
-                let thumb = self.saves.join(format!("slot-{id:03}.png"));
+                let thumb = self.slot_thumb(id);
                 if thumb.exists() {
                     std::fs::remove_file(thumb).map_err(|e| e.to_string())?;
                 }
@@ -867,7 +1049,13 @@ impl App {
                 self.begin(&node.branch_label, Some(&preset))?;
             }
             ConfirmAction::ResetSettings => {
-                self.preferences = Preferences::default();
+                let language = self.preferences.story_language;
+                let english = self.preferences.english;
+                let defaults = Preferences::default();
+                self.notify_font_change(defaults.font)?;
+                self.preferences = defaults;
+                self.preferences.story_language = language;
+                self.preferences.english = english;
                 self.apply_preferences();
                 self.persist()?;
             }
@@ -912,14 +1100,116 @@ impl App {
         Ok(())
     }
 
+    fn slot_action_context(&self) -> bool {
+        matches!(self.ui.page, Page::Save | Page::Load)
+            || (self.ui.page == Page::Confirm
+                && matches!(
+                    self.confirm,
+                    Some(
+                        ConfirmAction::Save(_) | ConfirmAction::Load(_) | ConfirmAction::Delete(_)
+                    )
+                ))
+    }
+    pub(super) fn slot_actions_locked(&self, now: u32) -> bool {
+        self.slot_action_context()
+            && (self.slot_direction_held
+                || self
+                    .slot_navigated_at
+                    .is_some_and(|t| now.wrapping_sub(t) < SLOT_SETTLE_MS))
+    }
+    // The header is a focus zone, not another index in the content list. Keep
+    // the selected slot, song, node or history row intact while navigating it.
+    fn header_input(&mut self, input: Input) -> Option<Input> {
+        let page = self.ui.page;
+        if !crate::fusion_style::interior(page) {
+            return Some(input);
+        }
+        let tabbed = matches!(
+            page,
+            Page::Settings | Page::Gallery | Page::Chart | Page::ChartDetail | Page::Affection
+        );
+        match (self.ui.focus_zone, input) {
+            (FocusZone::Back, Input::Confirm) => return Some(Input::Back),
+            (FocusZone::Back, Input::Down) => {
+                self.ui.focus_zone = if tabbed {
+                    FocusZone::Tabs
+                } else {
+                    FocusZone::Content
+                };
+            }
+            (FocusZone::Back, Input::L | Input::R) => {
+                if tabbed {
+                    self.ui.focus_zone = FocusZone::Tabs;
+                } else if matches!(page, Page::Save | Page::Load | Page::Music | Page::Data) {
+                    self.ui.focus_zone = FocusZone::Content;
+                }
+                return Some(input);
+            }
+            (FocusZone::Back, Input::Back | Input::Start | Input::Quit) => return Some(input),
+            (FocusZone::Back, _) => {}
+            (FocusZone::Tabs, Input::Up) => self.ui.focus_zone = FocusZone::Back,
+            (FocusZone::Tabs, Input::Down | Input::Confirm) => {
+                if !(page == Page::Settings && self.ui.tab == SETTINGS_ABOUT_TAB
+                    || page == Page::Gallery
+                        && self.gallery.category(self.ui.tab).scenes.is_empty())
+                {
+                    self.ui.focus_zone = FocusZone::Content;
+                }
+            }
+            (FocusZone::Tabs, Input::Left) => return Some(Input::L),
+            (FocusZone::Tabs, Input::Right) => return Some(Input::R),
+            (FocusZone::Content, Input::Up) => {
+                let top = match page {
+                    Page::Save | Page::Load => self.ui.focus < 2,
+                    Page::Gallery => self.ui.focus % GALLERY_PAGE_SIZE < GALLERY_COLUMNS,
+                    Page::Music => matches!(self.ui.focus, 0 | 14),
+                    Page::Affection if self.ui.tab == 0 => true,
+                    Page::Help | Page::About => true,
+                    // The chart uses visual rows rather than node index order.
+                    Page::Chart => return Some(input),
+                    _ => self.ui.focus == 0,
+                };
+                if !top {
+                    return Some(input);
+                }
+                self.ui.focus_zone = if tabbed {
+                    FocusZone::Tabs
+                } else {
+                    FocusZone::Back
+                };
+            }
+            _ => return Some(input),
+        }
+        None
+    }
     pub fn input(&mut self, input: Input) -> Result<(), String> {
-        // Feedback belongs to the last action, not every subsequently opened page.
+        // Map confirm on the arrow before the slot lock and page-specific actions.
+        // Returning never reads, writes or deletes a slot, even during settling.
         self.status.clear();
+        if matches!(self.ui.page, Page::Save | Page::Load)
+            && matches!(input, Input::Up | Input::Down)
+        {
+            self.slot_navigated_at = Some(self.media.ticks());
+        }
+        let Some(input) = self.header_input(input) else {
+            return Ok(());
+        };
+        if self.slot_action_context() {
+            let now = self.media.ticks();
+            if self.slot_actions_locked(now)
+                && matches!(
+                    input,
+                    Input::Confirm | Input::QuickLoad | Input::QuickSave | Input::History
+                )
+            {
+                return Ok(());
+            }
+        }
         if self.ui.page == Page::Data && self.data_input(input) {
             return Ok(());
         }
         let before = self.ui.page;
-        let count = self.labels().len();
+        let count = self.label_count();
         match input {
             Input::Rollback => self.rollback_reading()?,
             Input::SwipeRight
@@ -1041,12 +1331,7 @@ impl App {
                         }
                     }
                     Page::Music => {
-                        self.ui.focus =
-                            if self.ui.focus < 10 && self.ui.focus_zone != FocusZone::Back {
-                                10
-                            } else {
-                                self.track
-                            };
+                        self.ui.focus = if self.ui.focus < 10 { 10 } else { self.track };
                         self.ui.focus_zone = FocusZone::Content;
                     }
                     Page::Title => self.ui.open(Page::Extras),
@@ -1062,9 +1347,6 @@ impl App {
                             + (self.ui.focus as i32 % 4 + d).rem_euclid(4) as usize;
                     }
                     Page::Confirm => self.ui.focus = usize::from(d < 0),
-                    Page::Settings if self.ui.focus_zone == FocusZone::Tabs => {
-                        self.step_settings_tab(d);
-                    }
                     Page::Settings => self.setting_adjust(d)?,
                     Page::Save | Page::Load if self.ui.focus < QUICK_SLOT_FOCUS => {
                         self.ui.focus ^= 1
@@ -1097,11 +1379,12 @@ impl App {
                     if id != 0 && self.slot(id).exists() {
                         self.ask(
                             ConfirmAction::Delete(id),
-                            format!("Delete native slot {id}?"),
+                            self.tr("刪除存檔 %slot%？", "Delete slot %slot%?")
+                                .replace("%slot%", &id.to_string()),
                         );
                     }
                 } else if self.ui.page == Page::Reading {
-                    self.ui.open(Page::History)
+                    self.open_history()?;
                 }
             }
             Input::Auto => {
@@ -1123,18 +1406,10 @@ impl App {
             }
             Input::QuickLoad => {
                 if self.slot(0).is_file() {
-                    self.ask(
-                        ConfirmAction::Load(0),
-                        self.tr("讀取快捷存檔？", "Load quick save?").into(),
-                    );
+                    self.ask_load(0);
                 } else {
                     self.status = self.tr("尚無快捷存檔", "No quick save").into();
                 }
-            }
-            Input::Confirm
-                if self.ui.page == Page::Music && self.ui.focus_zone == FocusZone::Back =>
-            {
-                return self.input(Input::Back);
             }
             Input::Confirm => self.activate()?,
         }
@@ -1180,7 +1455,6 @@ impl App {
     }
     fn gallery_horizontal(&mut self, d: i32) {
         match self.ui.focus_zone {
-            FocusZone::Tabs => self.step_gallery_tab(d),
             FocusZone::Pagination { .. } => {
                 self.ui.focus_zone = FocusZone::Pagination { next: d > 0 }
             }
@@ -1196,15 +1470,12 @@ impl App {
         let count = self.gallery.category(self.ui.tab).scenes.len();
         let page_start = self.ui.focus / GALLERY_PAGE_SIZE * GALLERY_PAGE_SIZE;
         let end = (page_start + GALLERY_PAGE_SIZE).min(count);
-        let first_row = self.ui.focus < page_start + GALLERY_COLUMNS;
         match (self.ui.focus_zone, input) {
-            (FocusZone::Tabs, Input::Down) if count > 0 => self.ui.focus_zone = FocusZone::Content,
             (FocusZone::Pagination { .. }, Input::Up) if count > 0 => {
                 self.ui.focus =
                     (page_start + GALLERY_COLUMNS + self.ui.focus % GALLERY_COLUMNS).min(end - 1);
                 self.ui.focus_zone = FocusZone::Content;
             }
-            (FocusZone::Content, Input::Up) if first_row => self.ui.focus_zone = FocusZone::Tabs,
             (FocusZone::Content, Input::Up) => self.ui.focus -= GALLERY_COLUMNS,
             (FocusZone::Content, Input::Down) if self.ui.focus + GALLERY_COLUMNS < end => {
                 self.ui.focus += GALLERY_COLUMNS
@@ -1266,14 +1537,7 @@ impl App {
         if self.ui.page != Page::Gallery {
             return Ok(());
         }
-        if (Rect {
-            x: 42,
-            y: 22,
-            w: 310,
-            h: 46,
-        })
-        .contains(x, y)
-        {
+        if INTERIOR_BACK.contains(x, y) {
             return self.input(Input::Back);
         }
         if let Some(tab) = (0..7).find(|i| gallery_category_rect(*i).contains(x, y)) {
@@ -1313,6 +1577,9 @@ impl App {
         }
     }
     fn activate(&mut self) -> Result<(), String> {
+        if self.slot_actions_locked(self.media.ticks()) {
+            return Ok(());
+        }
         let f = self.ui.focus;
         match self.ui.page {
             Page::Title => match f {
@@ -1347,7 +1614,7 @@ impl App {
                 0 => self.ui.back(),
                 1 => self.ui.open(Page::Save),
                 2 => self.ui.open(Page::Load),
-                3 => self.ui.open(Page::History),
+                3 => self.open_history()?,
                 4 => self.ui.open(Page::Chart),
                 5 => self.ui.open(Page::Affection),
                 6 => self.ui.open(Page::Settings),
@@ -1384,11 +1651,6 @@ impl App {
                 }
             }
             Page::Affection => self.affection_activate(),
-            Page::Settings if self.ui.focus_zone == FocusZone::Tabs => {
-                if self.ui.tab != SETTINGS_ABOUT_TAB {
-                    self.ui.focus_zone = FocusZone::Content;
-                }
-            }
             Page::Settings => self.setting_adjust(1)?,
             Page::Confirm => {
                 if f == 0 {
@@ -1401,7 +1663,13 @@ impl App {
             Page::Save => {
                 let id = self.selected_slot();
                 if self.slot(id).exists() {
-                    self.ask(ConfirmAction::Save(id), format!("Overwrite slot {id}?"))
+                    let message = if id == 0 {
+                        self.tr("覆蓋快捷存檔？", "Overwrite quick save?").into()
+                    } else {
+                        self.tr("覆蓋存檔 %slot%？", "Overwrite slot %slot%?")
+                            .replace("%slot%", &id.to_string())
+                    };
+                    self.ask(ConfirmAction::Save(id), message)
                 } else {
                     self.save_slot(id)?
                 }
@@ -1409,7 +1677,7 @@ impl App {
             Page::Load => {
                 let id = self.selected_slot();
                 if self.slot(id).exists() {
-                    self.ask(ConfirmAction::Load(id), format!("Load slot {id}?"))
+                    self.ask_load(id)
                 } else {
                     self.status = self.tr("空存檔位", "Empty slot").into()
                 }
@@ -1437,18 +1705,9 @@ impl App {
             }
             Page::ChartDetail => self.chart_activate_detail()?,
             Page::Gallery => {
-                match self.ui.focus_zone {
-                    FocusZone::Tabs => {
-                        if !self.gallery.category(self.ui.tab).scenes.is_empty() {
-                            self.ui.focus_zone = FocusZone::Content;
-                        }
-                        return Ok(());
-                    }
-                    FocusZone::Pagination { next } => {
-                        self.gallery_flip(next);
-                        return Ok(());
-                    }
-                    _ => {}
+                if let FocusZone::Pagination { next } = self.ui.focus_zone {
+                    self.gallery_flip(next);
+                    return Ok(());
                 }
                 if let Some(viewer) = self
                     .gallery
@@ -1484,8 +1743,7 @@ impl App {
                 _ => {}
             },
             Page::History => {
-                let len = self.vm.history.len();
-                if f < len {
+                if let Some(&(f, _)) = self.history_rows.get(f) {
                     self.vm.state = self.vm.history[f].clone();
                     self.vm.history.truncate(f + 1);
                     self.ui.reset(Page::Reading);
@@ -1573,6 +1831,12 @@ impl App {
         let (code, x, y) = self
             .media
             .poll_with_title_hover(self.ui.page == Page::Title);
+        self.media.check_error()?;
+        let held = self.media.slot_direction_held();
+        if self.slot_action_context() && self.slot_direction_held && !held {
+            self.slot_navigated_at = Some(self.media.ticks());
+        }
+        self.slot_direction_held = held;
         if code == 0 {
             return Ok(());
         }
@@ -1618,6 +1882,7 @@ impl App {
                 return self.input(Input::Back);
             }
             if self.ui.page == Page::Data {
+                self.ui.focus_zone = FocusZone::Content;
                 if DATA_VERIFY.contains(x, y) {
                     return self.input(Input::Confirm);
                 }
@@ -1648,7 +1913,7 @@ impl App {
                 self.activate()?;
                 return Ok(());
             }
-            let count = self.labels().len();
+            let count = self.label_count();
             let hit = if self.ui.page == Page::Reading {
                 if (150..=810).contains(&x) && y >= 300 {
                     let i = ((y - 300) / 44) as usize;
@@ -1689,6 +1954,10 @@ impl App {
                 }
             };
             if let Some(i) = hit {
+                if self.slot_actions_locked(self.media.ticks()) {
+                    return Ok(());
+                }
+                self.ui.focus_zone = FocusZone::Content;
                 self.ui.focus = i;
                 self.activate()?;
             }
@@ -1734,7 +2003,7 @@ impl App {
         self.render()?;
         self.media.screenshot(name)?;
         self.media.present();
-        Ok(())
+        self.media.check_error()
     }
     pub fn suspended(&self) -> bool {
         self.suspended_at.is_some()

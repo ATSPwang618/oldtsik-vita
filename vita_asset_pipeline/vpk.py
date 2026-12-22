@@ -29,7 +29,12 @@ PRIVATE_FONTS = ('jinwen-title.ttf', 'jinwen-title-alt.ttf', 'jinling-bold.ttf',
 BARE_ENGINE_NAMES = ENGINE.union(LIVEAREA.values())
 PRESENTATION_NAMES = ({f'sce_sys/{name}' for name in PROJECT_ART}
                       | {f'thanks/{name}' for name in STARTUP_LOGOS} | set(TITLE_VIDEOS.values()))
-PORTABLE_NAMES = BARE_ENGINE_NAMES | PRESENTATION_NAMES
+# Exact repository-owned notices, never glob arbitrary user content into a VPK.
+LICENSE_FILES = {name: PROJECT/source for name,source in
+                 json.loads(Path(__file__).with_name('engine_notices.json').read_text(encoding='utf-8')).items()}
+LEGACY_PORTABLE_NAMES = BARE_ENGINE_NAMES | PRESENTATION_NAMES
+LEGACY_LOCAL_NAMES = LEGACY_PORTABLE_NAMES | {f'fonts/{name}' for name in PRIVATE_FONTS}
+PORTABLE_NAMES = LEGACY_PORTABLE_NAMES | set(LICENSE_FILES)
 LOCAL_NAMES = PORTABLE_NAMES | {f'fonts/{name}' for name in PRIVATE_FONTS}
 
 
@@ -56,8 +61,13 @@ def engine_manifest(path):
     else:
         raise ValueError(f'Unknown VPK filename: {path.name}')
     with ZipFile(path) as archive:
-        if path.name == FILENAME and set(archive.namelist()) == BARE_ENGINE_NAMES:
-            expected = BARE_ENGINE_NAMES
+        names=set(archive.namelist())
+        # Existing issued engines remain valid with the unchanged four-input PAK
+        # protocol. Newly built engines always carry notices below.
+        if path.name == FILENAME and names in (BARE_ENGINE_NAMES,LEGACY_PORTABLE_NAMES):
+            expected = names
+        elif path.name == LOCAL_FILENAME and names == LEGACY_LOCAL_NAMES:
+            expected = LEGACY_LOCAL_NAMES
         check_entries(archive, expected)
     return dict(file=path.name, bytes=path.stat().st_size, sha256=sha256(path),
                 title_id=TITLE_ID, engine_version=ENGINE_VERSION, data_schema=1,
@@ -89,6 +99,7 @@ def write_vpk(base, dest, livearea, fonts=None, logos=None, videos=None):
     entries.update({f'sce_sys/{name}': (livearea / name).read_bytes() for name in PROJECT_ART})
     entries.update({f'thanks/{name}': (logos / name).read_bytes() for name in STARTUP_LOGOS})
     entries.update({name: (videos / rel).read_bytes() for rel, name in TITLE_VIDEOS.items()})
+    entries.update({name: path.read_bytes() for name,path in LICENSE_FILES.items()})
     if fonts is not None:
         entries.update({f'fonts/{name}': (fonts / name).read_bytes() for name in PRIVATE_FONTS})
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -106,6 +117,9 @@ def write_manifest(path):
     pending = manifest.with_suffix('.json.tmp')
     manifest_data = engine_manifest(path)
     manifest_data['data_container'] = 'TSIPAK01'
+    manifest_data['backend'] = 'native-gxm'
+    manifest_data['validation_scope'] = 'Local build, static ELF, automated host and package checks; not Vita hardware acceptance.'
+    manifest_data['device_acceptance_pending'] = ['visuals/fonts/colors', 'physical input/touch', 'video playback/loops', 'audio listening/latency', 'save/load on device', 'suspend/resume', 'performance/memory/long session']
     pending.write_text(json.dumps(manifest_data, indent=2) + '\n', encoding='utf-8')
     pending.replace(manifest)
 

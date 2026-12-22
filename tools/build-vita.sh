@@ -13,18 +13,22 @@ log="${BG_VITA_BUILD_LOG:-native/validation/vita-build.txt}"
 python="${PYTHON:-python3}"
 vitars="${BG_VITA_TOOLCHAIN:-nightly-2026-05-28}"
 target=armv7-sony-vita-newlibeabihf
-BG_GXM_SOURCE="$("$python" tools/prepare-vita-gxm.py)"
-export BG_GXM_SOURCE
+sh tools/check-vita-sdk.sh
 mkdir -p "$(dirname -- "$log")"
 art="${BG_PROJECT_LIVEAREA_DIR:-native/platform/livearea}"
 logos="${BG_STARTUP_LOGOS_DIR:-native/thanks}"
 videos="${BG_TITLE_VIDEOS_DIR:-native/thanks}"
 "$python" -m vita_asset_pipeline.title_video "$videos" >"$(dirname -- "$log")/title-videos.json"
-if ! (cd native && cargo "+$vitars" vita build vpk -Zbuild-std=std,panic_abort,panic_unwind --locked --release --features media) >"$log" 2>&1; then
+if ! (cd native && cargo "+$vitars" vita build vpk -Zbuild-std=std,panic_abort,panic_unwind --locked --release --no-default-features --features native-video --bin blueglass-native) >"$log" 2>&1; then
     cat "$log" >&2
     exit 1
 fi
 src="$CARGO_TARGET_DIR/$target/release"
+# Inspect the actual final game, never substitute a native probe ELF.
+"$python" tools/verify-native-gxm.py "$src/blueglass-native.elf" \
+    --nm "$VITASDK/bin/arm-vita-eabi-nm" --game \
+    --report "$(dirname -- "$log")/actual-game-elf.json"
+
 if [ "$mode" = --portable-ci ]; then
     # Public CI runs without any user-owned files, outside the local release directory.
     "$python" -m vita_asset_pipeline.vpk "$src/blueglass-native.vpk" \

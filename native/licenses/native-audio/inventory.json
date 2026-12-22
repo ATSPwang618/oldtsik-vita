@@ -1,0 +1,305 @@
+{
+  "scope": "new optional native-audio dependencies; crate sources unmodified; complete binary license audit still required",
+  "packages": [
+    {
+      "name": "autocfg",
+      "version": "1.5.2",
+      "license": "Apache-2.0 OR MIT",
+      "repository": "https://github.com/cuviper/autocfg",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-APACHE.txt",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-MIT.txt",
+          "sha256": "27995d58ad5c1145c1a8cd86244ce844886958a35eb2b78c6b772748669999ac"
+        }
+      ]
+    },
+    {
+      "name": "bitflags",
+      "version": "2.13.2",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/bitflags/bitflags",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-APACHE.txt",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "native/licenses/native-audio/bitflags-LICENSE-MIT.txt",
+          "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+        }
+      ]
+    },
+    {
+      "name": "bytemuck",
+      "version": "1.25.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/Lokathor/bytemuck",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/bytemuck-LICENSE-APACHE.txt",
+          "sha256": "e3ba223bb1423f0aad8c3dfce0fe3148db48926d41e6fbc3afbbf5ff9e1c89cb"
+        },
+        {
+          "path": "native/licenses/native-audio/bytemuck-LICENSE-MIT.txt",
+          "sha256": "9df9ba60a11af705f2e451b53762686e615d86f76b169cf075c3237730dbd7e2"
+        },
+        {
+          "path": "native/licenses/native-audio/bytemuck-LICENSE-ZLIB.txt",
+          "sha256": "84b34dd7608f7fb9b17bd588a6bf392bf7de504e2716f024a77d89f1b145a151"
+        }
+      ]
+    },
+    {
+      "name": "extended",
+      "version": "0.1.0",
+      "license": "MIT",
+      "repository": "https://github.com/depp/extended-rs",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/extended-LICENSE.txt.txt",
+          "sha256": "25a0874d15e7c834a47c3adc80901edb2219759254992023ef1010c3065413d5"
+        }
+      ]
+    },
+    {
+      "name": "lazy_static",
+      "version": "1.5.1",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang-nursery/lazy-static.rs",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-APACHE.txt",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "native/licenses/native-audio/lazy_static-LICENSE-MIT.txt",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        }
+      ]
+    },
+    {
+      "name": "log",
+      "version": "0.4.35",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang/log",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-APACHE.txt",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "native/licenses/native-audio/bitflags-LICENSE-MIT.txt",
+          "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+        }
+      ]
+    },
+    {
+      "name": "num-complex",
+      "version": "0.4.6",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-num/num-complex",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-APACHE.txt",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "native/licenses/native-audio/bitflags-LICENSE-MIT.txt",
+          "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+        }
+      ]
+    },
+    {
+      "name": "num-traits",
+      "version": "0.2.19",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-num/num-traits",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-APACHE.txt",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "native/licenses/native-audio/bitflags-LICENSE-MIT.txt",
+          "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+        }
+      ]
+    },
+    {
+      "name": "regex-lite",
+      "version": "0.1.9",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang/regex",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-APACHE.txt",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "native/licenses/native-audio/bitflags-LICENSE-MIT.txt",
+          "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+        }
+      ]
+    },
+    {
+      "name": "smallvec",
+      "version": "1.16.7",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/smallvec/smallvec",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/autocfg-LICENSE-APACHE.txt",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "native/licenses/native-audio/smallvec-LICENSE-MIT.txt",
+          "sha256": "0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9"
+        }
+      ]
+    },
+    {
+      "name": "symphonia",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-bundle-flac",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-bundle-mp3",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-codec-pcm",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-codec-vorbis",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-common",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-core",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-format-ogg",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-format-riff",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    },
+    {
+      "name": "symphonia-metadata",
+      "version": "0.6.1",
+      "license": "MPL-2.0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license_files": [
+        {
+          "path": "native/licenses/native-audio/symphonia-LICENSE.txt",
+          "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+        }
+      ]
+    }
+  ]
+}

@@ -111,6 +111,27 @@ impl Data {
             pack,
         })
     }
+    /// Resolve the current Media path forms without accepting arbitrary files:
+    /// logical names, packed @tsipak/name, or paths rooted under this Data.
+    pub fn logical_name(&self, path: &str) -> io::Result<String> {
+        let name = if let Some(name) = path.strip_prefix("@tsipak/") {
+            if !self.packed() {
+                return Err(invalid("PAK path used with loose data"));
+            }
+            name.to_owned()
+        } else if let Ok(relative) = Path::new(path).strip_prefix(&self.root) {
+            relative
+                .to_str()
+                .ok_or_else(|| invalid("non UTF8 resource path"))?
+                .replace('\\', "/")
+        } else {
+            path.to_owned()
+        };
+        if !valid_name(&name) {
+            return Err(invalid("resource path outside data namespace"));
+        }
+        Ok(name)
+    }
     pub fn packed(&self) -> bool {
         self.pack.is_some()
     }
@@ -142,6 +163,27 @@ impl Data {
         }
         Ok(File::open(self.root.join(name))?.take(len))
     }
+    /// Independently owned, seekable resource slice. Font decoders cannot seek
+    /// into the index or the following PAK entry; no shared file cursor/lock.
+    pub fn stream(&self, name: &str) -> io::Result<AssetStream> {
+        let len = self.len(name)?;
+        let (mut file, start) = if let Some(pack) = &self.pack {
+            let file = File::open(&pack.path)?;
+            if file.metadata()?.len() != pack.size {
+                return Err(invalid("PAK size changed"));
+            }
+            (file, pack.entries[name].0)
+        } else {
+            (File::open(self.root.join(name))?, 0)
+        };
+        file.seek(SeekFrom::Start(start))?;
+        Ok(AssetStream {
+            file,
+            start,
+            len,
+            pos: 0,
+        })
+    }
     pub fn read(&self, name: &str, max: u64) -> io::Result<Vec<u8>> {
         let mut reader = self.reader(name)?;
         let len = reader.limit();
@@ -155,7 +197,7 @@ impl Data {
         }
         Ok(bytes)
     }
-    #[cfg(feature = "media")]
+    #[cfg(feature = "frontend")]
     pub(crate) fn media_path(&self, name: &str) -> String {
         if self.packed() {
             format!("@tsipak/{name}")
@@ -187,4 +229,53 @@ unsafe extern "C" fn bg_pak_lookup(
     *start = offset;
     *len = size;
     1
+}
+
+/// Offset-limited read/seek cursor. No write implementation and no extraction.
+pub struct AssetStream {
+    file: File,
+    start: u64,
+    len: u64,
+    pos: u64,
+}
+impl AssetStream {
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+impl Read for AssetStream {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let limit = bytes
+            .len()
+            .min((self.len - self.pos).min(usize::MAX as u64) as usize);
+        if limit == 0 {
+            return Ok(0);
+        }
+        let n = self.file.read(&mut bytes[..limit])?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "asset truncated",
+            ));
+        }
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+impl Seek for AssetStream {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        let next = match from {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::Current(n) => self.pos.checked_add_signed(n),
+            SeekFrom::End(n) => self.len.checked_add_signed(n),
+        }
+        .filter(|&n| n <= self.len)
+        .ok_or_else(|| invalid("asset seek out of bounds"))?;
+        self.file.seek(SeekFrom::Start(self.start + next))?;
+        self.pos = next;
+        Ok(next)
+    }
 }

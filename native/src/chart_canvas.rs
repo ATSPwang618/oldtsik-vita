@@ -181,7 +181,11 @@ impl App {
             if let Some(&(idx, _)) = target {
                 let id = self.chart.nodes[idx].id.clone();
                 self.chart_select(&id);
+                return;
             }
+        }
+        if !down {
+            self.ui.focus_zone = crate::ui::FocusZone::Tabs;
         }
     }
 }

@@ -2,15 +2,31 @@
 name = "blueglass-native"
 version = "0.1.0"
 edition = "2021"
+default-run = "blueglass-native"
 license = "MIT"
 description = "Controller-first native Tsukihime compatibility runtime (in development)"
 
 [features]
 default = []
-media = []
+frontend = []
+media = ["frontend"]
+# Experimental actual App/native Media; production startup waits for platform services.
+native-frontend = ["frontend", "native-assets"]
 test-input = ["media"]
+# Isolated native renderer probe; cannot be combined with the SDL media backend.
+native-gxm = []
+# Independent PNG/FreeType services; native renderer itself has no codec dependency.
+native-assets = []
+native-audio = ["native-frontend", "dep:symphonia"]
+native-video = ["native-audio", "native-gxm"]
+
+[[bin]]
+name = "native-gxm-probe"
+path = "src/bin/native_gxm_probe.rs"
+required-features = ["native-gxm"]
 
 [dependencies]
+symphonia = { version = "=0.6.1", default-features = false, features = ["pcm", "wav", "flac", "ogg", "vorbis", "mp3"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

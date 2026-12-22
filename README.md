@@ -2,9 +2,11 @@
 
 **简体中文** · [日本語](README.ja.md) · [English](README.en.md)
 
-> **上游项目：[En-nagakiro/BlueGlassHD](https://github.com/En-nagakiro/BlueGlassHD)。** 本项目在 BlueGlassHD 2.2.1 的基础上进行二次开发，以 Rust/SDL2 重写运行时并适配 PS Vita。感谢 En-nagakiro 与 Blue Glass Engine Contributors。维护者：ATSPwang618。本项目不是 TYPE-MOON 的官方发行版。
+> **上游项目：[En-nagakiro/BlueGlassHD](https://github.com/En-nagakiro/BlueGlassHD)。** 本项目在 BlueGlassHD 2.2.1 的基础上进行二次开发，以 Rust 重写运行时，PS Vita 使用原生 GXM，Windows 保留 SDL2。感谢 En-nagakiro 与 Blue Glass Engine Contributors。维护者：ATSPwang618。本项目不是 TYPE-MOON 的官方发行版。
 
 保留《月姬》2000 年版的月夜标题与 NVL 全文阅读，重排掌机字体和菜单，支持实体按键、物语图谱、绘画与音乐鉴赏。Vita 版以 AvPlayer / GXM 处理标题背景视频；Windows 版也可读取同一份数据包。
+
+> 原生后端迁移：Vita 默认构建已去除 SDL 依赖，实际游戏 ELF 接入 GXM、原生输入/音频与 AvPlayer。当前截图是此前版本的实机资料，**不作为新原生后端实机、性能或休眠验收证据**。Windows 继续使用 SDL2。详见 [迁移记录](docs/native-gxm-migration.md)。
 
 ## PS Vita 实机截图
 
@@ -76,11 +78,20 @@
 ## 安装
 
 1. 从 [GitHub Actions 构建](https://github.com/ATSPwang618/oldtsik-vita/actions/workflows/vita-build.yml)的成功运行中取得 `tsukihime-classic-vita-engine`，内有 `blueglass-native.vpk` 和同名 JSON。两段标题视频、四张开场 logo、LiveArea 气泡与电子说明书已包含在 VPK 中。
-2. 自备并解压四份输入：**BlueGlassHD 2.2.1 Windows 版、Hawkwin v0.97 剧情文本修正补丁、指定字体目录、未打补丁的 ONS《月姬》v1.4**。在仓库根目录按[生成数据包指南](docs/user-data-and-release.md)运行 `python -m vita_asset_pipeline`。无需 VitaSDK；流水线在本地生成一个 `Tsukihime-classic.pak`，不上传原始文件。
+2. 自备并解压两个目录：**BlueGlassHD 2.2.1 Windows 版**和**未打补丁的 ONS《月姬》v1.4**。下载完整仓库后，在根目录运行下方命令（[详细步骤](docs/user-data-and-release.md)）。
 3. 安装 VPK（气泡名 `Tsukihime-2000`）。只把 PAK 复制到 `ux0:data/Tsukihime-classic/Tsukihime-classic.pak`，不要解压。更新时保留同目录下的 `saves/`。
+
+**默认生成中／英／日三语包。** 仓库内置 Hawkwin v0.97 中文修正版、英文和日文脚本及四款字体。请在标题画面的「选项设置 → 操作」中切换界面与剧情语言，各语言存档独立。
+
+```powershell
+python -m pip install -r vita_asset_pipeline/requirements.txt
+python -X utf8 -m vita_asset_pipeline --blueglass "old-game/BlueGlassHD-2.2.1-win" --ons "old-game/月姬 v1.4"
+```
+
+`dist/psvita/player-build/Tsukihime-classic/Tsukihime-classic.pak`
 
 ## 文档与授权
 
-[文档索引](docs/README.md) · [兼容范围与验证记录](docs/compatibility.md) · [MIT 许可证](native/LICENSE) · [第三方声明](docs/third-party.md)
+[文档索引](docs/README.md) · [VitaDeck 实时日志](docs/vitadeck-logging.md) · [兼容范围与验证记录](docs/compatibility.md) · [MIT 许可证](native/LICENSE) · [第三方声明](docs/third-party.md)
 
-仓库不提供原版游戏数据、剧情补丁、玩家字体、存档或含本地字体的自用 VPK。请勿再分发生成的 PAK。截图不代表全部剧情、休眠恢复与长时间运行都已通过实机测试。
+本仓库不提供两份完整游戏、玩家存档、生成的 PAK 或含本地字体的自用 VPK。脚本与字体的权利归各自权利人所有，不适用引擎 MIT 许可。请勿再分发生成的 PAK。截图不代表全部剧情、休眠恢复与长时间运行都已通过实机测试。

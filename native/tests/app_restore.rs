@@ -78,8 +78,9 @@ fn app_restores_choices_history_cursor_and_script_waits() {
     assert!(app.vm.state.pending_choice.is_some());
     app.input(Input::Confirm).unwrap();
     app.reveal_text();
-    app.ui.open(Page::History);
-    app.ui.focus = 1;
+    // The last paragraph and its choice snapshot share one history row.
+    app.input(Input::History).unwrap();
+    assert_eq!(app.ui.page, Page::History);
     app.input(Input::Confirm).unwrap();
     assert_eq!(
         app.choices,
@@ -157,7 +158,7 @@ fn app_restores_choices_history_cursor_and_script_waits() {
     let numbered_before = std::fs::read(app.saves.join("slot-001.json")).unwrap();
     app.input(Input::Start).unwrap();
     app.input(Input::Up).unwrap();
-    assert_eq!(app.ui.focus, 7, "story menu has eight items");
+    assert_eq!(app.ui.focus_zone, blueglass_native::ui::FocusZone::Back);
     app.input(Input::Down).unwrap();
     app.input(Input::Down).unwrap();
     app.input(Input::Confirm).unwrap();
@@ -165,6 +166,13 @@ fn app_restores_choices_history_cursor_and_script_waits() {
     app.input(Input::Down).unwrap();
     app.input(Input::Down).unwrap();
     assert_eq!(app.ui.focus, blueglass_native::ui::QUICK_SLOT_FOCUS);
+    app.input(Input::Confirm).unwrap();
+    assert_eq!(
+        app.ui.page,
+        Page::Save,
+        "quick slot must also settle before confirming"
+    );
+    app.media.delay(150);
     app.input(Input::Confirm).unwrap();
     assert_eq!(app.ui.page, Page::Confirm, "quick overwrite is explicit");
     app.input(Input::Confirm).unwrap();
@@ -192,6 +200,7 @@ fn app_restores_choices_history_cursor_and_script_waits() {
     {
         app.input(Input::Down).unwrap();
         app.input(Input::Down).unwrap();
+        app.media.delay(150);
         app.input(Input::Confirm).unwrap();
     }
     assert_eq!(app.ui.page, Page::Confirm);

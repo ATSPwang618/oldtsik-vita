@@ -10,7 +10,7 @@
 - 离开首页、打开确认弹窗、退出应用时释放视频。确认弹窗仍使用现有 UI 截帧，不继续后台解码。
 - 文件缺失、格式/分配/解码/渲染错误，或启动/输出帧等待超过 5 秒时，回到原有静态/轻量程序背景。失败的变体在本次启动内不反复重试。
 - Windows 保持原有静态/轻量程序背景，不启用 CPU 软件视频播放；本次的 AvPlayer/GXM 视频功能仅用于 Vita。
-- 视频为无声文件，不打开音频输出、不接管 SDL_mixer，保留首页音乐 08。
+- 视频为无声文件，不打开音频输出、不接管原生音频混音器，保留首页音乐 08。
 
 ## 资源与包体
 
@@ -27,51 +27,20 @@ thanks/title-eclipse.mp4
 
 不把视频复制到 `Tsukihime-classic` 数据目录，不重新生成数据包，不迁移或改写存档。只生成一份自用 VPK，再原样同步到 `release/`。
 
-## 渲染和生命周期
+## 原生渲染和生命周期（2026-12-20）
 
-1. `native/platform/title_video.c` 使用 SceAvPlayer 硬件解码。READY 事件回调只置原子标志，UI 线程逐帧检查，不等待 READY 的睡眠循环。
-2. 采用只读文件回调和 `sceIoPread`，不把整段视频加载到 RAM。只选择视频流，拒绝带音轨的替换素材。
-3. 解码器最多申请 5 个输出帧缓冲。通用和解码纹理分配合计上限 24 MiB、最多 96 个分配记录；计入对齐开销。纹理使用 1 MiB 对齐的物理连续非缓存内存，并映射到 GXM。
-4. 每次获得新帧，验证其指针位于仍被拥有的 GPU 映射分配中，然后建立 `YVU420P2_CSC1` 描述符。GXM 直接采样 YUV，不在 CPU 上转 RGB，也不调用 SDL 的 CPU YUV 上传接口。
-5. 解码帧裁取已知的 960×540 有效图像，输出到一个独立 960×544 的 RGBA 背景缓存。其余 UI 帧复用该缓存。解码器可报告 540 或宏块补齐的 544 高度，均裁取前 540 行。
-6. 为适配 SDL 驱动，另有一张使用 GXM 原生支持的 ABGR8888 格式的约 2 MiB 代理纹理（避免 SDL 为不支持的 RGBA8888 创建无驱动数据的包装纹理）；缓存也约 2 MiB。两者额外于 24 MiB 解码分配上限，总增量并不是零，SDL GXM 还会为渲染目标申请深度/模板缓冲等驱动资源，实际峰值需在设备测量。仅在获得新帧时更新缓存；20 ms 的取帧检查上限不等于强制 50 fps 解码。
-7. 提交后 `SDL_RenderFlush` + `sceGxmFinish`，确认 GPU 采样完成，再恢复代理纹理原始描述符，之后才允许解码器回收帧。缓存避免每个 UI 帧都等待解码帧采样。
-8. 正常 Close 成功后才释放回调所有者、剩余分配、文件和模块。Close 失败时禁用整个视频功能并保留一份有界所有者直到进程结束，不冒险释放仍可能被线程访问的内存。
+Vita 正式构建改用直接 VitaSDK GXM，不再依赖 SDL、vita2d 或 vitaGL。AvPlayer 回调分配/文件读取由 `native/platform/system/video.c` 持有，限制 24MiB/96 槽；解码帧必须落在仍受控的 GPU 映射分配中。帧借用期间固定分配，释放回调延迟到 GXM 完成采样后执行；播放器 Close 失败会保留回调所有者，防止释放后使用。
 
-## Vita 原生后台/休眠通知
-
-SDL 2.32.8 的 Vita 事件泵本身不产生完整的 SDL 前后台事件，因此 `native/platform/lifecycle.c` 在 UI 线程注册 ScePower callback，每次输入轮询先 `sceKernelCheckCallback`，再检查原生覆盖层及休眠请求。callback 只锁存通知位，不关闭播放器、不执行 GPU 操作。原生状态转换优先于按键，复用既有的 15/16 暂停/恢复路径。
-
-如果系统冻结 UI 线程前未能处理暂停通知，恢复通知会先补发一个停止 tick，再发恢复 tick，防止继续使用休眠前的视频帧。`_sceAppMgrGetAppState` 的 SDK 头文件未明确 version 契约；目前用 baseline 0 并仅在调用成功时读取覆盖层结果，失败时仍使用 power callback/休眠请求检测。通知时机、权限和该覆盖层查询仍需在真机确认，不宣称能够保证在系统冻结前完成清理。
-
-## 为什么需要固定 SDL 源码
-
-既有项目使用 SDL2 Vita GXM 渲染，并非 OpenGL。`tools/prepare-vita-gxm.py` 获取 SDL **2.32.8** 官方源包并核对 SHA-256：
-
-```text
-0ca83e9c9b31e18288c7ec811108e58bac1f1bb5ec6577ad386830eac51c787e
-```
-
-只编译该版本 GXM 驱动，并附加 `native/platform/title_gxm.inc`。所有内部类型从同一版本源码声明获得，不猜测 SDL 私有结构偏移；不改已安装的 VitaSDK/SDL 静态库。SDK 头文件版本不匹配时明确停止构建，升级 SDL 时需重新核对内部 ABI。Vita 的 `__VITA__` 定义关闭 SDL dynapi，和 SDK 静态链接约定保持一致。
-
-源码缓存位于忽略的 `native/vendor-cache/`；展开缓存默认位于 Linux 用户缓存目录，可用 `BG_GXM_SOURCE_CACHE` 覆盖。每次展开前验证源包哈希，跳过无关的 Android 符号链接，拒绝路径逃逸。SDL 原始 zlib 许可保存在 `native/platform/SDL-LICENSE.txt`。
-
-## 本地命令与验证边界
+GXM 直接以 YUV420P2/BT.709 描述符采样到自有纹理，使用 540 行有效画面输出到 960×544，不在 CPU 转换/上传整幅视频。`PaintOp::Video` 在 UI 清屏后、按钮前进入原来的离屏快照及过渡合成，不能绕过合成器直接覆盖屏幕。无新帧时复用自有缓存；离开首页或失焦会停止解码。
 
 ```sh
-# 自用包；额外需要 FFprobe。输入可用 BG_TITLE_VIDEOS_DIR 切换。
-sh tools/build-vita.sh
-
-# 公开无字体引擎；内置项目界面素材，构建时需 FFprobe。
-sh tools/build-vita.sh --portable-ci
-
-# 主机模拟的解码器生命周期/分配/失败/文件读取测试（ASan + UBSan）
-sh tools/test-title-video.sh
-
-python3 -m unittest discover -s tests -p 'test_*.py'
+sh tools/test-native-video.sh       # SDK 类型 + 主机模拟调用、ASan/UBSan
+sh tools/build-native-game.sh       # 实际游戏 ELF 及 --game 无 SDL 检查
+sh tools/build-vita.sh              # 唯一自用 VPK；同字节同步 release
+sh tools/build-vita.sh --portable-ci # 独立 CI 无字体制品；不进入自用发行目录
 ```
 
-模拟测试覆盖 READY 锁存、有符号高位句柄、帧缓存复用、变体切换、缺帧超时、失败后不反复初始化、失败 Close 保留所有者、内存预算、540/544 高度和越界读取；另外编译真实 `title_gxm.inc` 对接模拟类型，检查原生格式/包装纹理保护、裁切、失败时描述符恢复及 GPU finish 顺序；模拟 GXM 调用不证明纹理输出正确，也不能验证 SDL 内部 ABI。
+本次已完成主机模拟所有权/失败路径及实际 App 的 CPU 视频合成检查，并交叉链接实际游戏 ELF。**尚未执行新原生后端的 Vita3K、实机播放、颜色、性能或休眠验收。** 下文为旧 SDL 版本历史证据，不能沿用为新原生后端的运行验证。新包不会要求重新生成玩家 PAK；Windows 仍为 SDL 静态/轻量背景。
 
 ## 2026-12-18：Vita3K 首帧假超时修复与隔离验证
 

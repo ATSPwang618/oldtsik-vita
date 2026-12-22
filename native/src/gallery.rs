@@ -18,6 +18,9 @@ pub struct Scene {
 }
 impl Scene {
     pub fn label(&self, english: bool) -> String {
+        self.label_with(|zh, en| if english { en } else { zh }.to_owned())
+    }
+    pub fn label_with(&self, translate: impl Fn(&str, &str) -> String) -> String {
         let names = [
             ("ark_", "愛爾奎特", "Arcueid"),
             ("cel_", "希耶爾", "Ciel"),
@@ -32,11 +35,7 @@ impl Scene {
                     Some(b'h') => ("親密事件", "Intimate"),
                     _ => ("劇情插畫", "Event"),
                 };
-                return format!(
-                    "{} · {}",
-                    if english { en } else { zh },
-                    if english { kind_en } else { kind_zh }
-                );
+                return format!("{} · {}", translate(zh, en), translate(kind_zh, kind_en));
             }
         }
         for (prefix, zh, en) in [
@@ -47,7 +46,7 @@ impl Scene {
             ("cmo_", "記憶斷片", "Memory fragment"),
         ] {
             if self.base.starts_with(prefix) {
-                return if english { en } else { zh }.into();
+                return translate(zh, en);
             }
         }
         self.base.clone()

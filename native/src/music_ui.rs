@@ -61,18 +61,7 @@ fn stamp(secs: f64) -> String {
 impl App {
     pub(super) fn music_vertical(&mut self, input: Input) {
         let f = self.ui.focus;
-        if self.ui.focus_zone == FocusZone::Back {
-            if input == Input::Down {
-                self.ui.focus_zone = FocusZone::Content;
-                self.ui.focus = f.min(15);
-            }
-            return;
-        }
         self.ui.focus = match (f, input) {
-            (0 | 14, Input::Up) => {
-                self.ui.focus_zone = FocusZone::Back;
-                f
-            }
             (1..=9, Input::Up) => f - 1,
             (0..=8, Input::Down) => f + 1,
             (10..=13, Input::Up) => 14,
@@ -83,13 +72,6 @@ impl App {
     }
 
     pub(super) fn music_horizontal(&mut self, d: i32) {
-        if self.ui.focus_zone == FocusZone::Back {
-            if d > 0 {
-                self.ui.focus_zone = FocusZone::Content;
-                self.ui.focus = 14;
-            }
-            return;
-        }
         match self.ui.focus {
             0..=9 if d > 0 => self.ui.focus = 10,
             10..=13 => {
@@ -153,11 +135,18 @@ impl App {
         };
     }
     pub(super) fn music_meta(&self, i: usize, field: usize) -> &str {
-        self.program.metadata["OST_TRACKS"]
-            .get(i)
-            .and_then(|track| track.get(field))
-            .and_then(|s| s.as_str())
-            .unwrap_or("")
+        let get = |field| {
+            self.program.metadata["OST_TRACKS"]
+                .get(i)
+                .and_then(|track| track.get(field))
+                .and_then(|s| s.as_str())
+                .unwrap_or("")
+        };
+        match field {
+            1 | 2 => self.tr(get(1), get(2)),
+            3 | 4 => self.tr(get(3), get(4)),
+            _ => get(field),
+        }
     }
     pub(super) fn render_music(&self) {
         self.interior_header(self.tr("音樂鑑賞", "Music room"));
@@ -208,13 +197,12 @@ impl App {
                 0,
                 secondary_ink,
             );
-            let zh = self.music_meta(i, 1);
-            let en = self.music_meta(i, 2);
-            let (primary, alternate) = if self.preferences.english {
-                (en, zh)
-            } else {
-                (zh, en)
-            };
+            let primary = self.music_meta(i, 1);
+            let alternate = self.program.metadata["OST_TRACKS"]
+                .get(i)
+                .and_then(|track| track.get(if self.preferences.english { 1 } else { 2 }))
+                .and_then(|s| s.as_str())
+                .unwrap_or("");
             let primary = self.ellipsize(primary, 212, 17, 0);
             self.media
                 .text(&primary, r.x + 55, r.y + 2, 17, 0, primary_ink);

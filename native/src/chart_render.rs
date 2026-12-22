@@ -27,14 +27,13 @@ impl App {
         for (slot, &idx) in cv::visible_filters(self.ui.tab).iter().enumerate() {
             let r = cv::tab_rect(slot, idx);
             let f = &FILTERS[idx];
-            let label = if self.preferences.english {
-                f.english
-            } else {
-                f.chinese
-            };
+            let label = self.tr(f.chinese, f.english);
             let selected = self.ui.tab == idx;
             if selected {
                 self.moon_focus(r);
+                if self.ui.focus_zone == FocusZone::Tabs {
+                    self.focus_outline(r, (137, 222, 255, 255));
+                }
             }
             let label = self.ellipsize(label, r.w - 16, 16, 0);
             let x = r.x + (r.w - self.media.width(&label, 16, 0)) / 2;
@@ -148,7 +147,7 @@ impl App {
                 continue;
             }
             let n = &self.chart.nodes[i];
-            let fields = self.chart.fields(i, self.preferences.english);
+            let fields = self.chart_fields(i);
             if seen_rows.insert(r.y) {
                 self.chart_row_label(fields.day, r);
             }
@@ -161,13 +160,7 @@ impl App {
                 let label = crate::chart_reference::CAPTIONS
                     .iter()
                     .find(|p| p.0 == n.id)
-                    .map_or(fields.title, |p| {
-                        if self.preferences.english {
-                            p.2
-                        } else {
-                            p.1
-                        }
-                    });
+                    .map_or(fields.title, |p| self.tr(p.1, p.2));
                 self.media.text(
                     &self.ellipsize(label, r.w - 8, 13, 0),
                     r.x + 4,
@@ -179,7 +172,9 @@ impl App {
             } else {
                 self.chart_center("? ? ?", Rect { y: r.y + 16, ..r }, 15, (139, 175, 220));
             }
-            if selected == Some(i) || current == Some(i) {
+            if (selected == Some(i) && self.ui.focus_zone == FocusZone::Content)
+                || current == Some(i)
+            {
                 let edge = if current == Some(i) {
                     (244, 211, 156, 250)
                 } else {
@@ -205,7 +200,7 @@ impl App {
             .rect(track_x - 1, top, 5, bar, (187, 220, 254, 221));
         let Some(index) = selected else { return };
         let node = &self.chart.nodes[index];
-        let f = self.chart.fields(index, self.preferences.english);
+        let f = self.chart_fields(index);
         self.media
             .rect(PREVIEW.x, PREVIEW.y, PREVIEW.w, PREVIEW.h, (7, 32, 76, 167));
         if unlocked[index] {
@@ -226,7 +221,16 @@ impl App {
             );
         }
         self.media.text(
-            &self.ellipsize(if unlocked[index] { &node.sub } else { f.day }, 266, 13, 0),
+            &self.ellipsize(
+                if unlocked[index] {
+                    self.tr(&node.sub, &node.sub)
+                } else {
+                    f.day
+                },
+                266,
+                13,
+                0,
+            ),
             664,
             270,
             13,
@@ -322,7 +326,7 @@ impl App {
             return;
         };
         let node = &self.chart.nodes[index];
-        let fields = self.chart.fields(index, self.preferences.english);
+        let fields = self.chart_fields(index);
         self.moon_panel(
             Rect {
                 x: 34,
@@ -349,6 +353,9 @@ impl App {
                     h: r.h - 2,
                     ..r
                 });
+                if self.ui.focus_zone == FocusZone::Tabs {
+                    self.focus_outline(r, (137, 222, 255, 255));
+                }
             }
             let w = self.media.width(label, 20, 0);
             self.row_caption(
@@ -365,7 +372,8 @@ impl App {
             let start = self.ui.focus.saturating_add(1).saturating_sub(6);
             for (i, label) in labels.iter().enumerate().skip(start).take(6) {
                 let r = chart_link_rect(i - start);
-                if i == self.ui.focus {
+                let focused = self.ui.focus_zone == FocusZone::Content && i == self.ui.focus;
+                if focused {
                     self.moon_focus(r);
                 }
                 self.row_caption(
@@ -373,7 +381,7 @@ impl App {
                     r.x + 14,
                     r,
                     21,
-                    if i == self.ui.focus { INK } else { SILVER },
+                    if focused { INK } else { SILVER },
                 );
             }
             return;
@@ -402,11 +410,7 @@ impl App {
             self.draw_wrapped(fields.title, 320, 148, 588, 22, 0, WHITE, 2);
             self.draw_wrapped(fields.desc, 320, 210, 588, 20, 0, SILVER, 6);
             self.draw_wrapped(
-                &format!(
-                    "{}: {}",
-                    self.tr("登場", "Cast"),
-                    self.chart.cast(index, self.preferences.english)
-                ),
+                &format!("{}: {}", self.tr("登場", "Cast"), self.chart_cast(index)),
                 46,
                 374,
                 868,
@@ -430,7 +434,11 @@ impl App {
                     "{}: {}  ·  {}",
                     self.tr("入口", "Target"),
                     node.branch_label,
-                    node.mode
+                    if node.mode == "scene" {
+                        self.tr("單獨觀看", "Scene replay")
+                    } else {
+                        self.tr("繼續物語", "Continue story")
+                    }
                 ),
                 46,
                 276,

@@ -51,10 +51,10 @@ impl Transition {
     }
 }
 
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 const MASK_ASSET: &str = "gui/transitions/bands-v1.bin";
 
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 pub(crate) struct DirectionalMask {
     pub horizontal: bool,
     four_by_three: bool,
@@ -63,7 +63,7 @@ pub(crate) struct DirectionalMask {
     samples: Vec<f64>,
 }
 
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 impl DirectionalMask {
     pub fn load(
         data: &crate::pak::Data,
@@ -129,12 +129,12 @@ impl DirectionalMask {
     }
 }
 
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 fn pillar_alpha(four_by_three: bool, seconds: f64, progress: f64) -> Option<u8> {
     four_by_three.then(|| (255.0 * (progress * seconds / seconds.min(0.35)).min(1.0)).round() as u8)
 }
 
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 pub(crate) fn scroll_frame(
     name: &str,
     seconds: f64,
@@ -163,7 +163,7 @@ pub(crate) fn scroll_frame(
 }
 
 /// One easing boundary in master coordinates, not a repeated mask.
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 pub(crate) fn sweep_frame(
     name: &str,
     four_by_three: bool,

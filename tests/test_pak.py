@@ -44,3 +44,20 @@ class PackTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_pack(data, [row], out)
             self.assertEqual(out.read_bytes(), previous)
+
+    def test_delivery_readback_checks_header_index_payload_and_trailing_data(self):
+        from vita_asset_pipeline.pak import verify_pack
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / 'data'
+            data.mkdir()
+            (data / 'line').write_bytes(b'abc')
+            rows = [dict(path='line', bytes=3, sha256=hashlib.sha256(b'abc').hexdigest())]
+            out = root / 'test.pak'
+            write_pack(data, rows, out)
+            raw = out.read_bytes()
+            self.assertEqual(verify_pack(out, rows), hashlib.sha256(raw).hexdigest())
+            for invalid in (raw[1:], raw[:16] + b'X' + raw[17:], raw[:-1], raw[:-1] + b'X', raw + b'X'):
+                out.write_bytes(invalid)
+                with self.assertRaises(ValueError):
+                    verify_pack(out, rows)

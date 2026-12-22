@@ -2,7 +2,7 @@ use crate::{ir::Program, vm::RunState};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 use std::{
     fs::File,
     io::{self, Read},
@@ -10,7 +10,7 @@ use std::{
 
 const MAX_SAVE_BYTES: u64 = 16 * 1024 * 1024;
 
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 pub(crate) fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
     let file = File::open(path)?;
     let meta = file.metadata()?;
@@ -31,7 +31,7 @@ pub(crate) fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 pub(crate) fn read_slot(p: &Program, path: &Path) -> Result<Saved, String> {
     let bytes = read_bounded(path).map_err(|e| e.to_string())?;
     decode(p, &bytes)

@@ -33,6 +33,7 @@ pub struct Frame {
 #[derive(Default)]
 pub struct Motion {
     route: Option<Route>,
+    busy: bool,
     started: u32,
     duration: u32,
     style: Style,
@@ -46,10 +47,15 @@ fn ease(elapsed: u32, duration: u32) -> f64 {
     t * t * (3. - 2. * t)
 }
 impl Motion {
+    /// The next frame must transition from the notice, even for an in-place save.
+    pub fn after_busy(&mut self) {
+        self.busy = true;
+    }
     pub fn sample(&mut self, route: Route, now: u32, enabled: bool) -> Frame {
         let previous = self.route;
-        let changed = previous.is_some_and(|old| old != route);
-        if previous != Some(route) {
+        let busy = std::mem::take(&mut self.busy);
+        let changed = busy || previous.is_some_and(|old| old != route);
+        if busy || previous != Some(route) {
             self.route = Some(route);
             self.started = now;
             self.focus_target = None;
@@ -71,6 +77,10 @@ impl Motion {
                 Style::GalleryOpen => 220,
                 Style::GalleryClose => 200,
             };
+        }
+        if busy {
+            self.style = Style::Dissolve;
+            self.duration = 150;
         }
         if previous.is_none() || !enabled {
             self.duration = 0;
@@ -160,4 +170,24 @@ fn motion_between(old: Route, new: Route) -> (Style, i32) {
         _ => Style::Dissolve,
     };
     (style, 0)
+}
+
+#[cfg(test)]
+mod busy_tests {
+    use super::*;
+    #[test]
+    fn busy_frame_fades_even_on_the_same_route_but_never_delays_reduced_motion() {
+        let mut motion = Motion::default();
+        let page = Route::new(Page::Save, 0, 0);
+        motion.sample(page, 0, true);
+        motion.after_busy();
+        let first = motion.sample(page, 800, true);
+        assert!(first.changed);
+        assert_eq!(first.style, Style::Dissolve);
+        assert_eq!(first.alpha, 0);
+        assert!((1..255).contains(&motion.sample(page, 880, true).alpha));
+        assert_eq!(motion.sample(page, 960, true).alpha, 255);
+        motion.after_busy();
+        assert_eq!(motion.sample(page, 970, false).alpha, 255);
+    }
 }

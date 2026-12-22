@@ -1,0 +1,19 @@
+{
+  "upstream": "SDL 2.32.8",
+  "license": "zlib; notice retained in each extracted header",
+  "source_archive_sha256": "0ca83e9c9b31e18288c7ec811108e58bac1f1bb5ec6577ad386830eac51c787e",
+  "shaders": [
+    {
+      "name": "texture_v",
+      "bytes": 400,
+      "sha256": "c227422d29078a9db8845238d9acc946896755f60eca4af632f93dfeaad82a83",
+      "source": "https://github.com/libsdl-org/SDL/blob/release-2.32.8/src/render/vitagxm/SDL_render_vita_gxm_shaders.h"
+    },
+    {
+      "name": "texture_f",
+      "bytes": 288,
+      "sha256": "a8410c597b716e78a8b4a4c66ab8a93ee38ff146d97f49aef60389e5c17dadd9",
+      "source": "https://github.com/libsdl-org/SDL/blob/release-2.32.8/src/render/vitagxm/SDL_render_vita_gxm_shaders.h"
+    }
+  ]
+}

@@ -316,7 +316,9 @@ fn title_theme_is_isolated_and_gameplay_audition_restores_scene_audio() {
     app.media.ambient(ambient.to_str().unwrap()).unwrap();
     let scene_audio = app.vm.state.audio.clone();
     app.input(Input::Start).unwrap();
-    app.input(Input::Up).unwrap();
+    for _ in 0..7 {
+        app.input(Input::Down).unwrap();
+    }
     app.input(Input::Confirm).unwrap();
     assert_eq!(app.ui.page, Page::Confirm);
     app.input(Input::Confirm).unwrap();

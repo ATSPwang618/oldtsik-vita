@@ -69,7 +69,9 @@ fn affection_has_controller_pages_and_preserves_return_focus() {
     app.ui.open(Page::Affection);
     app.affection_touch(650, 90).unwrap();
     assert_eq!(app.ui.tab, 1);
-    app.input(Input::Up).unwrap();
+    for _ in 0..9 {
+        app.input(Input::Down).unwrap();
+    }
     assert_eq!(app.ui.focus, 9);
     app.render().unwrap();
     app.input(Input::Confirm).unwrap();

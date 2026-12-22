@@ -4,3 +4,12 @@
 
 # Preserve the upstream SDL notice verbatim.
 native/platform/SDL-LICENSE.txt -whitespace
+
+# Exact ONS encodings and font binaries must survive Windows checkout.
+vita_asset_pipeline/bundled/scripts/*.txt binary
+vita_asset_pipeline/bundled/fonts/** binary
+vita_asset_pipeline/alignment/reviewed.json text eol=lf
+
+# Preserve third-party notice whitespace and generated shader formatting.
+native/licenses/**/*.txt -whitespace -text
+native/platform/gxm/texture_*.h -whitespace

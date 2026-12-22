@@ -156,7 +156,7 @@ pub fn title_rect(index: usize) -> Rect {
     }
 }
 
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 pub(crate) fn title_hit(x: i32, y: i32) -> Option<usize> {
     (0..8).find(|&i| title_rect(i).contains(x, y))
 }
@@ -215,7 +215,7 @@ impl Repeat {
 
 pub const GALLERY_COLUMNS: usize = 3;
 pub const GALLERY_PAGE_SIZE: usize = GALLERY_COLUMNS * 2;
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 const GALLERY_CAPTION_HEIGHT: i32 = 28;
 
 pub fn gallery_rect(index: usize) -> Rect {
@@ -226,7 +226,7 @@ pub fn gallery_rect(index: usize) -> Rect {
         h: 166,
     }
 }
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 pub(crate) fn gallery_art_rect(index: usize) -> Rect {
     let card = gallery_rect(index);
     Rect {

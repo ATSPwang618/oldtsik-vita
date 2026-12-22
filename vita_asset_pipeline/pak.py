@@ -21,10 +21,7 @@ def pack_name(name):
     return raw
 
 
-def write_pack(data, files, output):
-    data, output = Path(data).resolve(), Path(output)
-    if output.resolve().is_relative_to(data):
-        raise ValueError('Pack output must be outside the input tree')
+def _index(files):
     names = [(pack_name(row['path']), row) for row in files]
     names.sort(key=lambda pair: pair[0])
     if not 0 < len(names) <= MAX_FILES:
@@ -44,6 +41,38 @@ def write_pack(data, files, output):
         index.extend(struct.pack('<QQH', offset, length, len(name)))
         index.extend(name)
         offset += length
+    return names, index
+
+
+def verify_pack(path, files):
+    """Read back the staged index and every payload before publishing the directory."""
+    names, index = _index(files)
+    with Path(path).open('rb') as src:
+        if src.read(len(index)) != index:
+            raise ValueError('PAK index does not match the resource manifest')
+        whole = hashlib.sha256(index)
+        for _, row in names:
+            remaining = row['bytes']
+            digest = hashlib.sha256()
+            while remaining:
+                block = src.read(min(remaining, 256 * 1024))
+                if not block:
+                    raise ValueError(f'Truncated PAK entry: {row["path"]}')
+                remaining -= len(block)
+                digest.update(block)
+                whole.update(block)
+            if digest.hexdigest() != row['sha256']:
+                raise ValueError(f'PAK checksum mismatch: {row["path"]}')
+        if src.read(1):
+            raise ValueError('Unexpected trailing PAK data')
+    return whole.hexdigest()
+
+
+def write_pack(data, files, output):
+    data, output = Path(data).resolve(), Path(output)
+    if output.resolve().is_relative_to(data):
+        raise ValueError('Pack output must be outside the input tree')
+    names, index = _index(files)
     # Caller publishes its staging directory only after all validation succeeds.
     with output.open('xb') as dst:
         try:

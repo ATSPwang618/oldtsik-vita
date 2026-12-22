@@ -3,6 +3,29 @@ use crate::{
     ui::*,
 };
 impl App {
+    pub(super) fn chart_cast(&self, index: usize) -> String {
+        if self.story_language() != crate::localized_story::Language::Japanese {
+            return self.chart.cast(index, self.preferences.english);
+        }
+        self.chart.nodes[index]
+            .cast
+            .split('、')
+            .map(|name| self.tr(name.trim(), name.trim()))
+            .collect::<Vec<_>>()
+            .join("、")
+    }
+
+    pub(super) fn chart_fields(&self, index: usize) -> crate::chart::Fields<'_> {
+        let zh = self.chart.fields(index, false);
+        let en = self.chart.fields(index, true);
+        crate::chart::Fields {
+            day: self.tr(zh.day, en.day),
+            title: self.tr(zh.title, en.title),
+            desc: self.tr(zh.desc, en.desc),
+            branch: self.tr(zh.branch, en.branch),
+        }
+    }
+
     pub(super) fn chart_indices(&self) -> Vec<usize> {
         self.chart.indices(self.ui.tab)
     }
@@ -21,6 +44,7 @@ impl App {
             self.ui.tab = 0;
         }
         if let Some(focus) = self.chart_indices().iter().position(|i| *i == index) {
+            self.ui.focus_zone = FocusZone::Content;
             self.ui.focus = focus;
             true
         } else {
@@ -88,7 +112,7 @@ impl App {
                 format!(
                     "{} {}",
                     if outgoing { "→" } else { "←" },
-                    self.chart.fields(i, self.preferences.english).title
+                    self.chart_fields(i).title
                 )
             }));
         }
@@ -129,6 +153,7 @@ impl App {
         if INTERIOR_BACK.contains(x, y) {
             return self.input(Input::Back);
         }
+        self.ui.focus_zone = FocusZone::Content;
         if self.ui.page == Page::ChartDetail {
             if let Some(tab) = (0..3).find(|i| chart_detail_tab_rect(*i).contains(x, y)) {
                 self.ui.tab = tab;

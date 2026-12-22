@@ -101,6 +101,22 @@ impl Vm {
         }
         Ok(vm)
     }
+    fn chapter_name(&self, node: &serde_json::Value) -> String {
+        let lang = self.get("persistent.ui_lang").text();
+        if lang == "en" {
+            return node["sub"].as_str().unwrap_or_default().to_owned();
+        }
+        let field = |key: &str| {
+            let text = node[key].as_str().unwrap_or_default();
+            if lang == "ja" {
+                crate::localized_ui::lookup(crate::localized_story::Language::Japanese, text)
+                    .unwrap_or(text)
+            } else {
+                text
+            }
+        };
+        format!("{} · {}", field("day"), field("title"))
+    }
     pub fn number(&self, name: &str) -> f64 {
         self.get(name).number()
     }
@@ -235,15 +251,7 @@ impl Vm {
                     "tsuki_format_save_name" => {
                         let id = values.first().map(Value::text).unwrap_or_default();
                         if let Some(node) = self.nodes.get(&id) {
-                            if self.get("persistent.ui_lang").text() == "en" {
-                                Value::Text(node["sub"].as_str().unwrap_or("").into())
-                            } else {
-                                Value::Text(format!(
-                                    "{} · {}",
-                                    node["day"].as_str().unwrap_or(""),
-                                    node["title"].as_str().unwrap_or("")
-                                ))
-                            }
+                            Value::Text(self.chapter_name(node))
                         } else {
                             Value::Text(String::new())
                         }
@@ -340,15 +348,7 @@ impl Vm {
                             .vars
                             .insert("current_fc_node_id".into(), Value::Text(id.clone()));
                         if let Some(node) = self.nodes.get(&id) {
-                            let chapter = if self.get("persistent.ui_lang").text() == "en" {
-                                node["sub"].as_str().unwrap_or("").to_owned()
-                            } else {
-                                format!(
-                                    "{} · {}",
-                                    node["day"].as_str().unwrap_or(""),
-                                    node["title"].as_str().unwrap_or("")
-                                )
-                            };
+                            let chapter = self.chapter_name(node);
                             self.state
                                 .vars
                                 .insert("save_name".into(), Value::Text(chapter));

@@ -1,0 +1,27 @@
+[
+  {
+    "file": "FreeType-FTL.txt",
+    "source": "https://raw.githubusercontent.com/freetype/freetype/VER-2-14-3/docs/FTL.TXT",
+    "sha256": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f"
+  },
+  {
+    "file": "FreeType-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/freetype/freetype/VER-2-14-3/LICENSE.TXT",
+    "sha256": "bd36c8b474855fa294c2ec5c184544478ef3720aad37d65a6296a4f264fd2d3b"
+  },
+  {
+    "file": "bzip2-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/libarchive/bzip2/bzip2-1.0.8/LICENSE",
+    "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+  },
+  {
+    "file": "libpng-LICENSE.txt",
+    "source": "installed SDK /opt/vitasdk/arm-vita-eabi/include/png.h",
+    "sha256": "fdf0166df10d5e58c3bbd5b63e27b8199f3f49e75d81a61718a713d76b05508e"
+  },
+  {
+    "file": "zlib-LICENSE.txt",
+    "source": "installed SDK /opt/vitasdk/arm-vita-eabi/include/zlib.h",
+    "sha256": "6fe3d7b76f5063c9867ea601dd903a1795096d882d2254ed151cf564f2c8213a"
+  }
+]

@@ -42,7 +42,7 @@ fn valid_id(id: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
-#[cfg(feature = "media")]
+#[cfg(feature = "frontend")]
 pub(crate) fn resolve_data(data: &crate::pak::Data, id: &str) -> Option<String> {
     if !valid_id(id) {
         return None;

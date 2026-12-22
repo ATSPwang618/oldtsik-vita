@@ -26,6 +26,7 @@ fn frame(elapsed: u32) -> Option<(usize, i32)> {
 pub fn play(media: &Media, logos: [&str; 4]) -> Result<bool, String> {
     media.clear((0, 0, 0));
     media.present();
+    media.check_error()?;
     // Decode and cache the four small textures before starting the clock.
     for path in logos {
         media.image(path, 0, 0, 960, 544, 0, 1)?;
@@ -56,6 +57,7 @@ pub fn play(media: &Media, logos: [&str; 4]) -> Result<bool, String> {
         media.clear((0, 0, 0));
         media.image(logos[index], 0, 0, 960, 544, alpha, 1)?;
         media.present();
+        media.check_error()?;
         media.delay(8);
     }
 }

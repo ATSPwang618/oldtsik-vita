@@ -15,14 +15,7 @@ impl App {
         if self.ui.tab == 0 {
             HEROINES
                 .iter()
-                .map(|h| {
-                    if self.preferences.english {
-                        h.english
-                    } else {
-                        h.chinese
-                    }
-                    .into()
-                })
+                .map(|h| self.tr(h.chinese, h.english).into())
                 .collect()
         } else {
             let mut labels = ENDINGS
@@ -30,16 +23,8 @@ impl App {
                 .map(|e| {
                     format!(
                         "{} · {}",
-                        if self.preferences.english {
-                            HEROINES[e.heroine].english
-                        } else {
-                            HEROINES[e.heroine].chinese
-                        },
-                        if self.preferences.english {
-                            e.english
-                        } else {
-                            e.chinese
-                        }
+                        self.tr(HEROINES[e.heroine].chinese, HEROINES[e.heroine].english),
+                        self.tr(e.chinese, e.english)
                     )
                 })
                 .collect::<Vec<_>>();
@@ -69,16 +54,10 @@ impl App {
         if self.ui.page != Page::Affection {
             return Ok(());
         }
-        if (Rect {
-            x: 42,
-            y: 22,
-            w: 360,
-            h: 46,
-        })
-        .contains(x, y)
-        {
+        if INTERIOR_BACK.contains(x, y) {
             return self.input(Input::Back);
         }
+        self.ui.focus_zone = FocusZone::Content;
         if let Some(tab) = (0..2).find(|i| affection_tab_rect(*i).contains(x, y)) {
             self.ui.tab = tab;
             self.ui.focus = 0;
@@ -168,6 +147,9 @@ impl App {
                     16,
                     (221, 234, 255, 255),
                 );
+                if self.ui.focus_zone == FocusZone::Tabs {
+                    self.focus_outline(r, (137, 222, 255, 255));
+                }
             }
             let w = self.media.width(label, 20, 0);
             self.row_caption(
@@ -222,25 +204,22 @@ impl App {
         );
         for (i, h) in HEROINES.iter().enumerate() {
             let r = affection_hero_rect(i);
-            if i == index {
+            let focused = self.ui.focus_zone == FocusZone::Content && i == index;
+            if focused {
                 self.moon_focus(Rect {
                     x: r.x + 5,
                     w: r.w - 10,
                     ..r
                 });
             }
-            let label = if self.preferences.english {
-                h.english
-            } else {
-                h.chinese
-            };
+            let label = self.tr(h.chinese, h.english);
             let w = self.media.width(label, 19, 0);
             self.row_caption(
                 label,
                 r.x + (r.w - w) / 2,
                 r,
                 19,
-                if index == i {
+                if focused {
                     crate::fusion_style::INK
                 } else {
                     SILVER
@@ -267,18 +246,8 @@ impl App {
                 3,
             );
         }
-        self.media.text(
-            if self.preferences.english {
-                hero.english
-            } else {
-                hero.chinese
-            },
-            360,
-            183,
-            30,
-            0,
-            WHITE,
-        );
+        self.media
+            .text(self.tr(hero.chinese, hero.english), 360, 183, 30, 0, WHITE);
         self.media.text(
             self.tr(
                 if index < 2 {
@@ -325,11 +294,7 @@ impl App {
                 } else {
                     self.tr("未達成", "Locked")
                 },
-                if self.preferences.english {
-                    e.english
-                } else {
-                    e.chinese
-                }
+                self.tr(e.chinese, e.english)
             );
             self.media.text(
                 &self.ellipsize(&caption, r.w - 16, 20, 0),
@@ -383,7 +348,7 @@ impl App {
             } else {
                 self.vm.gate("is_tsukishoku_unlocked")
             };
-            let focused = self.ui.focus == i;
+            let focused = self.ui.focus_zone == FocusZone::Content && self.ui.focus == i;
             if focused {
                 self.moon_focus(r);
             }
