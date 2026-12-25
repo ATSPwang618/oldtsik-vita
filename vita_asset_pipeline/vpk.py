@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import struct
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import tomllib
@@ -10,6 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENGINE_VERSION = '0.1.0'
+VITA_APP_VERSION = b'01.01'  # Vita SFO uses two digits for both version components.
 FILENAME = 'blueglass-native.vpk'
 LOCAL_FILENAME = 'blueglass-native-local-fonts.vpk'
 TITLE_ID = 'BGHD00001'
@@ -87,6 +89,29 @@ def validate_engine(path):
     return actual
 
 
+def set_vita_app_version(sfo):
+    """Update the system-visible version without changing other SFO fields."""
+    if len(sfo) < 20 or sfo[:4] != b'\0PSF':
+        raise ValueError('Invalid Vita param.sfo header')
+    keys, values, count = struct.unpack_from('<III', sfo, 8)
+    if not 20 + 16 * count <= keys <= values <= len(sfo):
+        raise ValueError('Invalid Vita param.sfo tables')
+    for i in range(count):
+        key, kind, length, capacity, offset = struct.unpack_from('<HHIII', sfo, 20 + 16 * i)
+        key_start = keys + key
+        key_end = sfo.find(b'\0', key_start, values)
+        if key_end < 0:
+            raise ValueError('Invalid Vita param.sfo key')
+        if sfo[key_start:key_end] != b'APP_VER':
+            continue
+        start = values + offset
+        version = VITA_APP_VERSION + b'\0'
+        if kind != 0x0204 or length != len(version) or capacity < length or start + capacity > len(sfo):
+            raise ValueError('Invalid Vita param.sfo APP_VER field')
+        return sfo[:start] + version + sfo[start + length:]
+    raise ValueError('Vita param.sfo is missing APP_VER')
+
+
 def write_vpk(base, dest, livearea, fonts=None, logos=None, videos=None):
     if logos is None or videos is None:
         raise ValueError('Project startup logos and title videos are required.')
@@ -95,6 +120,7 @@ def write_vpk(base, dest, livearea, fonts=None, logos=None, videos=None):
     with ZipFile(base) as source:
         check_entries(source, ENGINE)
         entries = {name: source.read(name) for name in sorted(ENGINE)}
+    entries['sce_sys/param.sfo'] = set_vita_app_version(entries['sce_sys/param.sfo'])
     entries.update({name: (livearea / rel).read_bytes() for rel, name in LIVEAREA.items()})
     entries.update({f'sce_sys/{name}': (livearea / name).read_bytes() for name in PROJECT_ART})
     entries.update({f'thanks/{name}': (logos / name).read_bytes() for name in STARTUP_LOGOS})

@@ -78,6 +78,8 @@ These maintainer-supplied PS Vita hardware captures show startup, story reading,
 
 ## Installation
 
+[PSVitaAlive store listing](https://vegettosan.github.io/PSVitaAlive/app.html?title_id=BGHD00001)
+
 1. Download `tsukihime-classic-vita-engine` from a successful [GitHub Actions build](https://github.com/ATSPwang618/oldtsik-vita/actions/workflows/vita-build.yml). It contains `blueglass-native.vpk` and its matching JSON manifest. The VPK includes two title videos, four startup logos, a custom LiveArea, and the digital manual.
 2. Extract **BlueGlassHD 2.2.1 for Windows** and **unpatched ONS Tsukihime v1.4**. Download the full repository, then run the commands below from its root ([guide in Chinese](docs/user-data-and-release.md)).
 3. Install the VPK (bubble name: `Tsukihime-2000`). Copy the PAK without extracting it to `ux0:data/Tsukihime-classic/Tsukihime-classic.pak`. Keep the neighboring `saves/` directory when updating.

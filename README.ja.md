@@ -77,6 +77,8 @@
 
 ## インストール
 
+[PSVitaAlive ストアページ](https://vegettosan.github.io/PSVitaAlive/app.html?title_id=BGHD00001)
+
 1. [GitHub Actions](https://github.com/ATSPwang618/oldtsik-vita/actions/workflows/vita-build.yml) の成功したビルドから `tsukihime-classic-vita-engine` をダウンロードします。`blueglass-native.vpk` と同名の JSON が入っています。タイトル動画2本、起動ロゴ4枚、カスタム LiveArea と電子マニュアルは VPK に同梱されています。
 2. **Windows 版 BlueGlassHD 2.2.1** と **パッチ未適用の ONS 版『月姫』v1.4** の2点を展開します。リポジトリ一式を取得し、ルートで次のコマンドを実行します（[作成ガイド・中国語](docs/user-data-and-release.md)）。
 3. VPK（バブル名 `Tsukihime-2000`）をインストールします。PAK は展開せず `ux0:data/Tsukihime-classic/Tsukihime-classic.pak` にコピーし、更新時は同じフォルダーの `saves/` を残してください。

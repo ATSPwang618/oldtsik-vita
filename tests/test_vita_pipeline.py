@@ -1,4 +1,5 @@
 import json
+import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +10,16 @@ from zipfile import ZipFile
 from vita_asset_pipeline.vpk import FILENAME, PORTABLE_NAMES, engine_manifest, validate_engine
 from vita_asset_pipeline.cli import Sources, validate_destination, staged_delivery
 from vita_asset_pipeline.story import stamp_story_id
+
+
+def fixture_sfo(app_version):
+    keys = b'APP_VER\0VERSION\0'
+    data_start = 20 + 2 * 16 + len(keys)
+    return (struct.pack('<4sIIII', b'\0PSF', 0x101, 52, data_start, 2)
+            + struct.pack('<HHIII', 0, 0x0204, 6, 8, 0)
+            + struct.pack('<HHIII', 8, 0x0204, 6, 8, 8)
+            + keys
+            + app_version + b'\0\0\0' + b'00.00\0\0\0')
 
 
 class EngineTests(unittest.TestCase):
@@ -34,7 +45,7 @@ class EngineTests(unittest.TestCase):
             base = root / 'base.vpk'
             with ZipFile(base, 'w') as z:
                 for name in vpk.ENGINE:
-                    z.writestr(name, b'engine fixture')
+                    z.writestr(name, fixture_sfo(b'00.00') if name == 'sce_sys/param.sfo' else b'engine fixture')
             art, fonts, logos, videos = (root / name for name in ('art', 'fonts', 'logos', 'videos'))
             for path in [*(art / name for name in (*vpk.LIVEAREA, *vpk.PROJECT_ART)),
                          *(fonts / name for name in vpk.PRIVATE_FONTS),
@@ -60,6 +71,7 @@ class EngineTests(unittest.TestCase):
             self.assertFalse(manifest['device_tested'])
             self.assertEqual(set(release.parent.glob('*.vpk')), {release})
             with ZipFile(dist) as z:
+                self.assertEqual(z.read('sce_sys/param.sfo'), fixture_sfo(b'01.01'))
                 self.assertIn('licenses/native-audio/inventory.json',z.namelist())
                 self.assertIn('licenses/native-platform/FreeType-FTL.txt',z.namelist())
                 self.assertIn('licenses/engine-MIT.txt',z.namelist())
@@ -95,7 +107,7 @@ class EngineTests(unittest.TestCase):
             base, output = root / 'base.vpk', root / vpk.FILENAME
             with ZipFile(base, 'w') as z:
                 for name in vpk.ENGINE:
-                    z.writestr(name, b'engine fixture')
+                    z.writestr(name, fixture_sfo(b'00.00') if name == 'sce_sys/param.sfo' else b'engine fixture')
             art, thanks = root / 'art', root / 'thanks'
             sources = {name: art / rel for rel, name in vpk.LIVEAREA.items()}
             sources.update({f'sce_sys/{name}': art / name for name in vpk.PROJECT_ART})
@@ -109,6 +121,7 @@ class EngineTests(unittest.TestCase):
                 vpk.main()
             self.assertEqual(validate_engine(output)['variant'], 'portable-engine')
             with ZipFile(output) as z:
+                self.assertEqual(z.read('sce_sys/param.sfo'), fixture_sfo(b'01.01'))
                 self.assertEqual(set(z.namelist()), {*vpk.ENGINE, *sources, *vpk.LICENSE_FILES})
                 for entry, path in sources.items():
                     self.assertEqual(z.read(entry), path.read_bytes())
